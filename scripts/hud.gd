@@ -2,6 +2,7 @@ extends Control
 ## Интерфейс: меню, сетевой хаб, лобби, боевой HUD, письмо, карточки.
 
 const Lore := preload("res://scripts/lore.gd")
+const L10N := preload("res://scripts/i18n.gd")
 
 signal action(name: String, arg: String)
 
@@ -24,6 +25,7 @@ var sub_text := ""
 var sub_color := Color(0.8, 0.8, 0.8)
 
 var letter_body := ""
+var letter_footer := ""
 var letter_chars := 0.0
 var letter_done := false
 
@@ -110,6 +112,7 @@ var upd_text: Label
 var upd_btn: Button
 var upd_progress := -1.0
 var channel_btn: Button
+var lang_btn: Button
 
 # пауза
 var pause_title: Label
@@ -161,10 +164,19 @@ func _reg(screen: String, node: Control) -> Control:
 	return node
 
 
+## Перевод на границе отображения: весь код ниже остаётся русским.
+func _t(s: String) -> String:
+	return L10N.T(s)
+
+
+var _static_texts: Array = []   # [узел, исходная строка] — для смены языка
+
+
 func _label(screen: String, txt: String, pos: Vector2, sz: Vector2, fsz: int, col: Color,
 		align := HORIZONTAL_ALIGNMENT_CENTER, wrap := false) -> Label:
 	var l := Label.new()
-	l.text = txt
+	l.text = _t(txt)
+	_static_texts.append([l, txt])
 	l.position = pos
 	l.size = sz
 	l.horizontal_alignment = align
@@ -196,7 +208,8 @@ func _box(bg: Color, border: Color, width := 1) -> StyleBoxFlat:
 
 func _button(screen: String, txt: String, pos: Vector2, sz: Vector2, act: String, arg := "") -> Button:
 	var b := Button.new()
-	b.text = txt
+	b.text = _t(txt)
+	_static_texts.append([b, txt])
 	b.position = pos
 	b.size = sz
 	b.focus_mode = Control.FOCUS_NONE
@@ -404,9 +417,13 @@ func _build_settings() -> void:
 	vol_music_l = _label("settings", "МУЗЫКА БОССОВ", Vector2(320, 288), Vector2(640, 26), 18,
 		Color(0.85, 0.82, 0.74), HORIZONTAL_ALIGNMENT_LEFT)
 	vol_music_s = _slider("settings", Vector2(320, 316), Vector2(640, 24))
-	fs_btn = _button("settings", "ВО ВЕСЬ ЭКРАН: ВЫКЛ", Vector2(320, 352), Vector2(306, 46), "toggle_fs")
-	net_btn = _button("settings", "СТРОКА СЕТИ: ВКЛ", Vector2(654, 352), Vector2(306, 46),
+	fs_btn = _button("settings", "ВО ВЕСЬ ЭКРАН: ВЫКЛ", Vector2(320, 352), Vector2(208, 46), "toggle_fs")
+	fs_btn.add_theme_font_size_override("font_size", 17)
+	net_btn = _button("settings", "СТРОКА СЕТИ: ВКЛ", Vector2(528, 352), Vector2(208, 46),
 		"toggle_net_line")
+	net_btn.add_theme_font_size_override("font_size", 17)
+	lang_btn = _button("settings", "ЯЗЫК", Vector2(736, 352), Vector2(208, 46), "toggle_lang")
+	lang_btn.add_theme_font_size_override("font_size", 17)
 
 	upd_head = _label("settings", "ОБНОВЛЕНИЯ", Vector2(320, 414), Vector2(640, 24), 17,
 		Color(0.66, 0.62, 0.52), HORIZONTAL_ALIGNMENT_LEFT)
@@ -445,34 +462,53 @@ func set_settings(master_v: int, sfx_v: int, music_v: int, fs: bool, net_line: b
 		vol_master_s.set_value_no_signal(clampi(master_v, 0, 100))
 		vol_sfx_s.set_value_no_signal(clampi(sfx_v, 0, 100))
 		vol_music_s.set_value_no_signal(clampi(music_v, 0, 100))
-		fs_btn.text = "ВО ВЕСЬ ЭКРАН: " + ("ВКЛ" if fs else "ВЫКЛ")
-		net_btn.text = "СТРОКА СЕТИ: " + ("ВКЛ" if net_line else "ВЫКЛ")
+		fs_btn.text = _t("ВО ВЕСЬ ЭКРАН: " + ("ВКЛ" if fs else "ВЫКЛ"))
+		net_btn.text = _t("СТРОКА СЕТИ: " + ("ВКЛ" if net_line else "ВЫКЛ"))
 		net_line_on = net_line
 		net_l.visible = net_line_on and net_l.visible
+
+
+## Текущий язык в настройках: «ЯЗЫК · DEUTSCH».
+func set_language_label(code: String) -> void:
+	if is_instance_valid(lang_btn):
+		lang_btn.text = _t("ЯЗЫК") + " · " + L10N.name_of(code)
+
+
+## Сменить язык на лету: переводим все статические подписи и перерисовываем.
+func refresh_language() -> void:
+	for pair in _static_texts:
+		var node = pair[0]
+		# пустой исходник — подпись заполняется кодом (рекорд, статусы),
+		# её нельзя затирать пустотой при смене языка
+		if String(pair[1]) == "":
+			continue
+		if is_instance_valid(node):
+			node.text = _t(String(pair[1]))
+	queue_redraw()
 
 
 ## Канал обновлений: стабильный или бета (отдельный манифест).
 func set_channel(beta: bool) -> void:
 	if is_instance_valid(channel_btn):
-		channel_btn.text = "КАНАЛ: БЕТА" if beta else "КАНАЛ: СТАБИЛЬНЫЙ"
+		channel_btn.text = _t("КАНАЛ: БЕТА" if beta else "КАНАЛ: СТАБИЛЬНЫЙ")
 
 
 func set_menu_update(text: String) -> void:
 	if is_instance_valid(upd_menu_l):
-		upd_menu_l.text = text
+		upd_menu_l.text = _t(text)
 
 
 func set_version_line(text: String) -> void:
 	if is_instance_valid(upd_ver):
-		upd_ver.text = text
+		upd_ver.text = _t(text)
 
 
 ## text — строка состояния, btn — надпись на кнопке, bar — прогресс 0..1 или <0.
 func set_update(text: String, btn: String, enabled: bool, bar: float) -> void:
 	if not is_instance_valid(upd_btn):
 		return
-	upd_text.text = text
-	upd_btn.text = btn
+	upd_text.text = _t(text)
+	upd_btn.text = _t(btn)
 	upd_btn.disabled = not enabled
 	upd_progress = bar
 	queue_redraw()
@@ -497,7 +533,7 @@ func set_pause_save(can: bool) -> void:
 
 
 func set_pause_status(text: String) -> void:
-	pause_status.text = text
+	pause_status.text = _t(text)
 
 
 ## «Затмение»: экран темнеет в красное, пока идёт финальная фаза боя.
@@ -530,7 +566,7 @@ func show_roles(text: String) -> void:
 		roles_l.modulate.a = 1.0
 	if not is_instance_valid(roles_l):
 		return
-	roles_l.text = text
+	roles_l.text = _t(text)
 	roles_time = 7.0 if text != "" else 0.0
 	roles_l.visible = roles_time > 0.0 and _is_game_screen()
 	queue_redraw()
@@ -540,7 +576,7 @@ func show_roles(text: String) -> void:
 func set_net_status(text: String, level: int) -> void:
 	if not is_instance_valid(net_l):
 		return
-	net_l.text = text
+	net_l.text = _t(text)
 	var col := Color(0.62, 0.78, 0.60)
 	if level == 1:
 		col = Color(0.95, 0.80, 0.42)
@@ -556,8 +592,8 @@ func set_net_alert(title: String, sub: String, level: int) -> void:
 		return
 	net_alert_on = title != ""
 	net_alert_level = level
-	net_alert_l.text = title
-	net_wait_l.text = sub
+	net_alert_l.text = _t(title)
+	net_wait_l.text = _t(sub)
 	var col := Color(0.95, 0.26, 0.20)
 	if level <= 1:
 		col = Color(0.96, 0.72, 0.30)
@@ -592,7 +628,7 @@ func show_boss(name: String, hp: int, max_hp_value: int) -> void:
 	boss_active = true
 	boss_hp = hp
 	boss_max = maxi(1, max_hp_value)
-	boss_l.text = name
+	boss_l.text = _t(name)
 	boss_l.visible = mode == "prologue" or mode == "battle" or mode == "survival" or mode == "victory"
 	queue_redraw()
 
@@ -612,7 +648,7 @@ func clear_boss() -> void:
 
 func set_record(n: int) -> void:
 	if n > 0:
-		record_l.text = "РЕКОРД ВЫЖИВАНИЯ: ВОЛНА %d" % n
+		record_l.text = _t("РЕКОРД ВЫЖИВАНИЯ: ВОЛНА %d" % n)
 	else:
 		record_l.text = ""
 
@@ -658,7 +694,7 @@ func set_lobby_role(is_host: bool, ready_on: bool) -> void:
 	var in_lobby: bool = mode == "lobby"
 	if is_instance_valid(ready_btn):
 		ready_btn.visible = in_lobby and not is_host
-		ready_btn.text = "ГОТОВ ✓" if ready_on else "Я ГОТОВ"
+		ready_btn.text = _t("ГОТОВ ✓" if ready_on else "Я ГОТОВ")
 	if is_instance_valid(start_btn):
 		start_btn.visible = in_lobby and is_host
 	if is_instance_valid(lobby_set_title):
@@ -694,15 +730,15 @@ func set_lobby_settings(d: Dictionary, editable: bool) -> void:
 		"СЕРДЕЦ У ОТРЯДА: %s" % hp_name,
 	]
 	for i in mini(lobby_set_btns.size(), texts.size()):
-		lobby_set_btns[i].text = texts[i]
+		lobby_set_btns[i].text = _t(texts[i])
 		lobby_set_btns[i].disabled = not editable
-	lobby_set_title.text = "НАСТРОЙКИ ХОЗЯИНА" if editable else ""
+	lobby_set_title.text = _t("НАСТРОЙКИ ХОЗЯИНА") if editable else ""
 
 
 ## Состав комнаты: список словарей {slot, text, color, taken}.
 func set_lobby_info(ip_text: String, extra: String, roster: Array) -> void:
 	ip_value.text = ip_text
-	ip_extra.text = extra
+	ip_extra.text = _t(extra)
 	lobby_roster = roster.duplicate()
 	_refresh_lobby_rows()
 
@@ -710,7 +746,7 @@ func set_lobby_info(ip_text: String, extra: String, roster: Array) -> void:
 ## Кто вы в комнате: «ВЫ: 2 · СИНИЙ · САПЁР».
 func set_lobby_me(text: String) -> void:
 	if is_instance_valid(lobby_me_l):
-		lobby_me_l.text = text
+		lobby_me_l.text = _t(text)
 
 
 func _refresh_lobby_rows() -> void:
@@ -718,7 +754,7 @@ func _refresh_lobby_rows() -> void:
 	for i in mini(lobby_rows.size(), lobby_roster.size()):
 		var d: Dictionary = lobby_roster[i]
 		var l: Label = lobby_rows[i]
-		l.text = String(d.get("text", ""))
+		l.text = _t(String(d.get("text", "")))
 		var c: Color = d.get("color", Color(0.88, 0.85, 0.77))
 		var alive: bool = bool(d.get("taken", false))
 		l.add_theme_color_override("font_color",
@@ -726,14 +762,14 @@ func _refresh_lobby_rows() -> void:
 		if alive:
 			occupied += 1
 	if is_instance_valid(lobby_head_l):
-		lobby_head_l.text = "КОМНАТА · %d/4" % occupied
+		lobby_head_l.text = _t("КОМНАТА · %d/4" % occupied)
 	for kb in kick_btns:
 		kb.visible = mode == "lobby" and lobby_is_host and _slot_taken(int(kb.get_meta("slot", 0)))
 
 
 func set_survival(wave: int, alive: int) -> void:
-	timer_l.text = "ВОЛНА %d" % wave
-	wave_l.text = "ВРАГОВ %d" % alive
+	timer_l.text = _t("ВОЛНА %d" % wave)
+	wave_l.text = _t("ВРАГОВ %d" % alive)
 
 
 ## Бар: экран между главами. Четыре сердца — у выбывших гаснут навсегда.
@@ -794,11 +830,11 @@ func set_can_retry(v: bool) -> void:
 func set_status(where: String, text: String) -> void:
 	match where:
 		"hub":
-			hub_status.text = text
+			hub_status.text = _t(text)
 		"connect":
-			conn_status.text = text
+			conn_status.text = _t(text)
 		"lobby":
-			lobby_status.text = text
+			lobby_status.text = _t(text)
 
 
 ## Кнопка старта заблокирована, пока в лобби один хост: так никто случайно
@@ -808,9 +844,9 @@ func set_lobby_count(n: int) -> void:
 		return
 	start_btn.disabled = n <= 1
 	if n <= 1:
-		start_btn.text = "ЖДЁМ ИГРОКОВ"
+		start_btn.text = _t("ЖДЁМ ИГРОКОВ")
 	else:
-		start_btn.text = "НАЧАТЬ ИГРУ · %d БОЙЦА" % n
+		start_btn.text = _t("НАЧАТЬ ИГРУ · %d БОЙЦА" % n)
 
 
 func focus_ip() -> void:
@@ -847,16 +883,16 @@ func set_timer_visible(v: bool) -> void:
 
 func set_objective(s: String) -> void:
 	objective = s
-	obj_l.text = s
+	obj_l.text = _t(s)
 
 
 func set_wave(s: String) -> void:
 	wave = s
-	wave_l.text = s
+	wave_l.text = _t(s)
 
 
 func set_buff(s: String) -> void:
-	buff_l.text = s
+	buff_l.text = _t(s)
 
 
 func _is_game_screen() -> bool:
@@ -876,9 +912,9 @@ func set_subtitle(who: String, col: Color, txt: String) -> void:
 	sub_text = txt
 	sub_color = col
 	sub_alpha = 1.0
-	name_l.text = who
+	name_l.text = _t(who)
 	name_l.add_theme_color_override("font_color", col)
-	line_l.text = txt
+	line_l.text = _t(txt)
 	name_l.modulate.a = 1.0
 	line_l.modulate.a = 1.0
 	var in_game := _is_game_screen()
@@ -887,11 +923,14 @@ func set_subtitle(who: String, col: Color, txt: String) -> void:
 
 
 func show_letter(title: String, body: String, footer: String) -> void:
-	letter_body = body
+	# тело храним уже переведённым: иначе печать по символам считает длину
+	# русского оригинала и обрезает перевод (у de/fr он на 20–30% длиннее)
+	letter_body = _t(body)
+	letter_footer = _t(footer)
 	letter_chars = 0.0
 	letter_done = false
-	paper_title_l.text = title
-	paper_body_l.text = body
+	paper_title_l.text = _t(title)
+	paper_body_l.text = letter_body
 	paper_body_l.visible_characters = 0
 	paper_foot_l.text = ""
 	paper_foot_l.visible = false
@@ -903,16 +942,16 @@ func skip_letter() -> void:
 	letter_done = true
 	paper_body_l.visible_characters = -1
 	paper_foot_l.visible = true
-	paper_foot_l.text = Lore.LETTER_FOOTER
+	paper_foot_l.text = letter_footer
 	letter_btn.visible = true
 
 
 func show_card(title: String, sub: String, hint: String, is_defeat := false) -> void:
-	big_l.text = title
+	big_l.text = _t(title)
 	big_l.add_theme_color_override("font_color",
 		Color(0.86, 0.32, 0.28) if is_defeat else Color(0.92, 0.88, 0.80))
-	big2_l.text = sub
-	hint_l.text = hint
+	big2_l.text = _t(sub)
+	hint_l.text = _t(hint)
 
 
 # ------------------------------------------------------------------- тик ---
@@ -1019,7 +1058,7 @@ func _draw_lobby_panels() -> void:
 	draw_rect(Rect2(918.0, 278.0, 320.0, 1.0), Color(0.42, 0.37, 0.28, 0.45))
 	draw_rect(Rect2(918.0, 406.0, 320.0, 1.0), Color(0.42, 0.37, 0.28, 0.45))
 	# подпись под панелью состава: кто есть кто
-	draw_string(ThemeDB.fallback_font, Vector2(918.0, 290.0), "СОСТАВ", HORIZONTAL_ALIGNMENT_LEFT,
+	draw_string(ThemeDB.fallback_font, Vector2(918.0, 290.0), _t("СОСТАВ"), HORIZONTAL_ALIGNMENT_LEFT,
 		320.0, 12, Color(0.62, 0.58, 0.48))
 
 
@@ -1039,7 +1078,7 @@ func _draw_down() -> void:
 	draw_rect(Rect2(r.position, Vector2(r.size.x, 2.0)), Color(0.95, 0.30, 0.22, 0.9))
 	var blink: float = 0.65 + 0.35 * sin(t * 6.0)
 	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 32.0),
-		"%s УПАЛ" % who, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 26,
+		_t("%s УПАЛ" % who), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 26,
 		Color(0.98, 0.34, 0.26, blink))
 	var sub := ""
 	if game.raise_ready():
@@ -1050,12 +1089,12 @@ func _draw_down() -> void:
 	else:
 		sub = "ПОДОЙДИ И СТОЙ РЯДОМ · %d С" % int(ceil(left))
 	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 62.0),
-		sub, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 18, Color(0.95, 0.82, 0.55))
+		_t(sub), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 18, Color(0.95, 0.82, 0.55))
 	# кто возится с ним и почему у этого бойца молчит оружие
 	var actor = game.player_at(int(game.raise_actor))
 	if actor != null:
 		draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 86.0),
-			"ПОДНИМАЕТ %s · ОРУЖИЕ В СТОРОНУ" % String(actor.role),
+			_t("ПОДНИМАЕТ %s · ОРУЖИЕ В СТОРОНУ" % String(actor.role)),
 			HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, Color(0.78, 0.55, 0.44))
 	var bx := r.position.x + 40.0
 	var bw := r.size.x - 80.0
@@ -1078,7 +1117,7 @@ func _draw_wounded() -> void:
 	draw_rect(Rect2(r.position, Vector2(r.size.x, 2.0)), Color(0.96, 0.55, 0.22, 0.9))
 	var blink: float = 0.65 + 0.35 * sin(t * 5.0)
 	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 32.0),
-		"%s РАНЕН" % who, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 26,
+		_t("%s РАНЕН" % who), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 26,
 		Color(0.98, 0.62, 0.26, blink))
 	var sub := ""
 	if carried:
@@ -1088,7 +1127,7 @@ func _draw_wounded() -> void:
 	else:
 		sub = "НУЖНЫ ДВОЕ · %d С" % int(ceil(float(game.wounded_t)))
 	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 62.0),
-		sub, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 18, Color(0.95, 0.84, 0.60))
+		_t(sub), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 18, Color(0.95, 0.84, 0.60))
 	var names: Array = []
 	for i in game.carry_ids:
 		var carrier = game.player_at(int(i))
@@ -1096,7 +1135,7 @@ func _draw_wounded() -> void:
 			names.append(String(carrier.role))
 	if not names.is_empty():
 		draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 86.0),
-			"ДЕРЖАТ: %s" % " · ".join(names),
+			_t("ДЕРЖАТ: %s" % " · ".join(names)),
 			HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, Color(0.82, 0.62, 0.42))
 	var k: float = game.wounded_ratio()
 	var bx := r.position.x + 40.0
@@ -1138,7 +1177,7 @@ func _draw_scout() -> void:
 	var y := 136.0
 	for ln in lines:
 		if String(ln) != "":
-			draw_string(ThemeDB.fallback_font, Vector2(0.0, y), String(ln),
+			draw_string(ThemeDB.fallback_font, Vector2(0.0, y), _t(String(ln)),
 				HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 18, Color(0.74, 0.93, 0.98))
 			y += 24.0
 
@@ -1188,7 +1227,7 @@ func _draw_bar() -> void:
 	for i in 4:
 		var rr: float = 230.0 - float(i) * 44.0
 		draw_circle(Vector2(640.0, 150.0), rr, Color(0.95, 0.74, 0.36, 0.022))
-	draw_string(ThemeDB.fallback_font, Vector2(0.0, 84.0), "БАР",
+	draw_string(ThemeDB.fallback_font, Vector2(0.0, 84.0), _t("БАР"),
 		HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 30, Color(0.86, 0.80, 0.64))
 	var n: int = bar_names.size()
 	for i in n:
@@ -1204,15 +1243,16 @@ func _draw_bar() -> void:
 				Color(0.55, 0.50, 0.44, 0.85), 3.0)
 		var name_y: float = 366.0
 		draw_string(ThemeDB.fallback_font, Vector2(x - 130.0, name_y),
-			String(bar_names[i]) if i < bar_names.size() else "",
+			_t(String(bar_names[i])) if i < bar_names.size() else "",
 			HORIZONTAL_ALIGNMENT_CENTER, 260.0, 16,
 			Color(0.80, 0.76, 0.66) if alive else Color(0.42, 0.38, 0.34))
 	var y2 := 556.0
 	for ln in bar_lines:
+		ln = _t(String(ln))
 		draw_string(ThemeDB.fallback_font, Vector2(0.0, y2), String(ln),
 			HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 18, Color(0.82, 0.76, 0.62))
 		y2 += 26.0
-	draw_string(ThemeDB.fallback_font, Vector2(0.0, 686.0), "ENTER — ДАЛЬШЕ",
+	draw_string(ThemeDB.fallback_font, Vector2(0.0, 686.0), _t("ENTER — ДАЛЬШЕ"),
 		HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 16, Color(0.55, 0.52, 0.44))
 
 
@@ -1252,7 +1292,7 @@ func _heart(c: Vector2, r: float, col: Color) -> void:
 
 func _draw_subtitle() -> void:
 	if game != null and game.rope_broken_t > 0.0:
-		draw_string(ThemeDB.fallback_font, Vector2(0.0, 152.0), "ВЕРЁВКА ПОРВАНА",
+		draw_string(ThemeDB.fallback_font, Vector2(0.0, 152.0), _t("ВЕРЁВКА ПОРВАНА"),
 			HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 26, Color(0.96, 0.36, 0.28))
 	if sub_alpha <= 0.02 or sub_text == "":
 		return

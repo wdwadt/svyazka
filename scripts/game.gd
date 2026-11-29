@@ -6,6 +6,7 @@ extends Node2D
 ## Клиент шлёт только свой ввод, хост шлёт снапшоты (30 Гц) и события.
 
 const Lore := preload("res://scripts/lore.gd")
+const L10N := preload("res://scripts/i18n.gd")
 const PlayerScript := preload("res://scripts/player.gd")
 const EnemyScript := preload("res://scripts/enemy.gd")
 const BulletScript := preload("res://scripts/bullet.gd")
@@ -233,6 +234,7 @@ var rings: Array = []     # кольца-эхо «Солнца»
 var beams: Array = []     # лучи, которые ходят по арене
 var pull := {}            # гравитация: тянет отряд в одну точку, потом рвёт
 var eclipse_on := false
+var eclipse_broadcast_off := false
 var nav = null
 var nav_fields := {}
 var nav_timer := 0.0
@@ -269,6 +271,7 @@ var vol_sfx := 85
 var vol_music := 85
 var show_net_line := true
 var beta_channel := false
+var forced_lang := ""   # --lang xx: язык на один запуск (тесты, скриншоты)
 var fullscreen := false
 var sfx_bus := 0
 var paused := false
@@ -437,6 +440,8 @@ func _ready() -> void:
 			parse_test_mode = true
 		elif a == "--audio-test":
 			audio_test_mode = true
+		elif a == "--lang" and i + 1 < args.size():
+			forced_lang = String(args[i + 1]).to_lower().substr(0, 2)
 		elif a == "--debug-walls":
 			debug_walls = true
 		elif a == "--shot-walls":
@@ -895,6 +900,10 @@ func leave_net() -> void:
 	slot_peer.clear()
 	peer_uid.clear()
 	uid_slot.clear()
+	slot_nick.clear()
+	slot_ready.clear()
+	slot_grace.clear()
+	grace_slot.clear()
 	my_slot = 0
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	_to_menu()
@@ -1077,6 +1086,12 @@ func _take_slot(id: int, uid: String, slot: int, nick: String) -> void:
 	_lobby_refresh_vis()
 	if net_started:
 		cli_snapshot.rpc_id(id, _build_snapshot())
+		if field_on:
+			var flat := PackedFloat32Array()
+			for m in enemy_mines:
+				flat.append(m["pos"].x)
+				flat.append(m["pos"].y)
+			cli_event.rpc_id(id, "field", {"n": enemy_mines.size(), "d": flat})
 	_refresh_lobby()
 	print("NET: клиент ", uid, " peer ", id, " слот ", slot, " игроков ", 1 + slot_peer.size())
 
@@ -1086,6 +1101,8 @@ func srv_hello(uid: String, nick := "") -> void:
 	if net_mode != "host":
 		return
 	var id := multiplayer.get_remote_sender_id()
+	if peer_uid.has(id):
+		return  # этот пир уже представлялся
 	# вернувшийся клиент: место за ним держат ещё grace-секунды
 	if uid_slot.has(uid) and grace_slot.has(uid):
 		var back_slot: int = int(uid_slot[uid])
@@ -1107,11 +1124,16 @@ func srv_hello(uid: String, nick := "") -> void:
 	var by_nick := _nick_slot(nick_clean)
 	if by_nick > 0:
 		var old_id := int(slot_peer.get(by_nick, 0))
-		if old_id != 0 and old_id != id:
-			peer_uid.erase(old_id)
-			print("NET: ник ", nick_clean, " перезашёл, старую связь ", old_id, " отпускаю")
+		if old_id != 0 and multiplayer.get_peers().has(old_id):
+			# такой ник уже занят живым игроком — новый получает свободное место
+			by_nick = -1
+	if by_nick > 0:
+		var old_id2 := int(slot_peer.get(by_nick, 0))
+		if old_id2 != 0 and old_id2 != id:
+			peer_uid.erase(old_id2)
+			print("NET: ник ", nick_clean, " перезашёл, старую связь ", old_id2, " отпускаю")
 			if multiplayer.multiplayer_peer != null:
-				multiplayer.multiplayer_peer.disconnect_peer(old_id)
+				multiplayer.multiplayer_peer.disconnect_peer(old_id2)
 		_take_slot(id, uid, by_nick, nick_clean)
 		return
 	var back_nick := _nick_grace_slot(nick_clean)
@@ -1176,6 +1198,16 @@ func _connect_watchdog(delta: float) -> void:
 
 func _on_server_disconnected() -> void:
 	if net_mode != "client":
+		return
+	if state == M_LETTER or state == M_FINAL or state == M_DEFEAT \
+			or state == M_VICTORY or state == M_BAR:
+		# забег уже кончился: хост просто закрыл игру, реконнект не нужен
+		net_mode = "off"
+		net_started = false
+		reconnecting = false
+		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+		_to_menu()
+		hud.set_status("hub", "ХОСТ ЗАКРЫЛ ИГРУ")
 		return
 	if net_started and host_ip != "" and not reconnecting:
 		# бой шёл: не сдаёмся сразу — хост держит наше место ещё 30 секунд.
@@ -1312,7 +1344,7 @@ func _slots_text() -> String:
 			var nick_a: String = String(slot_nick.get(i, ""))
 			who = nick_a if nick_a != "" else "ПОДКЛЮЧЁН"
 			if bool(slot_ready.get(i, false)):
-				who += " · ГОТОВ"
+				who += " · " + L10N.T("ГОТОВ")
 		lines.append("%d · %s · %s · %s — %s" % [i + 1, Lore.COLOR_NAMES[i],
 			Lore.ROLES[i], Lore.ABILITY_KEYS[i], who])
 	return "\n".join(lines)
@@ -1367,7 +1399,7 @@ func _lobby_slot_taken(slot: int) -> bool:
 func _lobby_me_line() -> String:
 	if my_slot < 0 or my_slot >= NET_MAX:
 		return ""
-	return "ВЫ: %d · %s · %s" % [my_slot + 1, Lore.COLOR_NAMES[my_slot], Lore.ROLES[my_slot]]
+	return L10N.T("ВЫ") + ": %d · %s · %s" % [my_slot + 1, Lore.COLOR_NAMES[my_slot], Lore.ROLES[my_slot]]
 
 
 func _lobby_roster() -> Array:
@@ -1551,7 +1583,16 @@ func _load_settings() -> void:
 		beta_channel = bool(cf.get_value("update", "beta", false))
 		my_nick = _clean_nick(String(cf.get_value("net", "nick", "")))
 		fullscreen = bool(cf.get_value("video", "fullscreen", false))
+	var lang_code := String(cf.get_value("video", "lang", "")).strip_edges()
+	if forced_lang != "":
+		lang_code = forced_lang
+	if lang_code == "":
+		lang_code = "ru"   # первый запуск: язык автора, дальше — кнопка в настройках
+	L10N.set_lang(lang_code)
 	if is_instance_valid(hud):
+		hud.refresh_language()
+		hud.set_language_label(L10N.lang)
+		hud.set_record(record_wave)
 		hud.set_save_available(_has_save())
 
 
@@ -1564,6 +1605,7 @@ func _save_settings() -> void:
 	cf.set_value("update", "beta", beta_channel)
 	cf.set_value("net", "nick", my_nick)
 	cf.set_value("video", "fullscreen", fullscreen)
+	cf.set_value("video", "lang", L10N.lang)
 	cf.save(SETTINGS_PATH)
 
 
@@ -1581,6 +1623,7 @@ func _apply_settings() -> void:
 	if is_instance_valid(hud):
 		hud.set_settings(vol_master, vol_sfx, vol_music, fullscreen, show_net_line)
 		hud.set_channel(beta_channel)
+		hud.set_language_label(L10N.lang)
 	if update != null:
 		update.set_beta(beta_channel)
 
@@ -1653,7 +1696,7 @@ func _update_action() -> void:
 	match update.state:
 		"ready":
 			if update.manual_dir:
-				var where := ProjectSettings.globalize_path("user://")
+				var where := ProjectSettings.globalize_path("user://").path_join("_update")
 				OS.shell_open(where)
 				hud.set_update("РУЧНАЯ ЗАМЕНА · ПАПКА " + where, "ОТКРЫТЬ ПАПКУ ОБНОВЛЕНИЯ",
 					true, -1.0)
@@ -1892,6 +1935,22 @@ func _on_hud_action(name: String, arg: String) -> void:
 			show_net_line = not show_net_line
 			_save_settings()
 			_apply_settings()
+		"toggle_lang":
+			var lang_code: String = L10N.next()
+			L10N.set_lang(lang_code)
+			_save_settings()
+			if is_instance_valid(hud):
+				hud.refresh_language()
+				hud.set_language_label(L10N.lang)
+				hud.set_record(record_wave)
+				_refresh_update_hud()
+				if state == M_LOBBY:
+					_refresh_lobby()
+				elif state == M_BATTLE or state == M_PROLOGUE or state == M_SURVIVAL:
+					hud.set_objective(current_objective)
+					hud.set_wave(current_wave)
+			_apply_settings()
+			print("L10N: language switched to ", L10N.lang)
 		"toggle_channel":
 			beta_channel = not beta_channel
 			if update != null:
@@ -1997,6 +2056,9 @@ func srv_input(move: Vector2, fire: bool) -> void:
 func srv_advance() -> void:
 	if net_mode != "host":
 		return
+	var id := multiplayer.get_remote_sender_id()
+	if id != 0 and (not peer_uid.has(id) or not uid_slot.has(peer_uid[id])):
+		return  # пир без места не двигает сюжет
 	if state == M_LETTER:
 		_show_final()
 	elif state == M_BAR:
@@ -2232,7 +2294,12 @@ func _has_clients() -> bool:
 
 func _squad_size() -> int:
 	if net_mode == "host":
-		return clampi(1 + slot_peer.size(), 1, NET_MAX)
+		# в slot_peer может лежать и слот хоста (0) — не считаем его дважды
+		var clients := 0
+		for s in slot_peer.keys():
+			if int(s) != 0 and int(slot_peer[s]) != 0:
+				clients += 1
+		return clampi(1 + clients, 1, NET_MAX)
 	if net_mode == "client":
 		return net_squad
 	return 4
@@ -2282,6 +2349,8 @@ func _build_snapshot() -> Dictionary:
 		"st": state,
 		"obj": current_objective,
 		"wv": current_wave,
+		"sw": survival_wave,
+		"al": enemies.size(),
 		"ammo": ammo_timer,
 		"rope": rope_broken_t,
 		"bhp": boss.hp if is_instance_valid(boss) else 0,
@@ -2340,9 +2409,12 @@ func _apply_snapshot(d: Dictionary) -> void:
 		# хост начал новую сцену: снаряды и лучи прошлой к нам уже не относятся
 		chapter = ch_now
 		_clear_combat_leftovers(false)
+		_set_night(ch_now == 3)
 	var st := String(d["st"])
 	if st != state:
 		_client_enter_state(st)
+	if st == M_SURVIVAL:
+		hud.set_survival(int(d.get("sw", 0)), int(d.get("al", 0)))
 	if st == M_BATTLE:
 		hud.set_timer(float(d["t"]))
 	var obj := String(d["obj"])
@@ -2395,10 +2467,6 @@ func _apply_snapshot(d: Dictionary) -> void:
 	if c2 >= 0:
 		carry_ids.append(c2)
 	# глава и метка: ночь клиент включает сам, как только узнал номер главы
-	var ch := int(d.get("ch", 1))
-	if ch != chapter:
-		chapter = ch
-		_set_night(ch == 3)
 	var mk := int(d.get("mk", 0)) > 0
 	if is_instance_valid(arena) and arena.marker_on != mk:
 		arena.set_marker(MARKER_POS, mk)
@@ -2530,6 +2598,22 @@ func _apply_event(kind: String, d: Dictionary) -> void:
 		"field_clear":
 			field_on = false
 			enemy_mines.clear()
+		"results":
+			# хост прислал итоги забега: у гостей финал/письмо/поражение
+			# должны быть такими же, а не обезличенными
+			last_stats = String(d.get("stats", last_stats))
+			letters = int(d.get("letters", letters))
+			ending = String(d.get("ending", ending))
+			chapter4_lost = bool(d.get("lost", chapter4_lost))
+			chapter4_brought = bool(d.get("brought", chapter4_brought))
+			match state:
+				M_LETTER:
+					_client_enter_state(M_LETTER)
+				M_FINAL:
+					hud.show_card(Lore.FINAL_TITLE, _final_sub(), Lore.FINAL_HINT, false)
+				M_DEFEAT:
+					hud.show_card(Lore.DEFEAT_TITLE, Lore.DEFEAT_SUB + "\n\n" + last_stats,
+						Lore.DEFEAT_HINT, true)
 		"bar":
 			fallen_slots = []
 			for i in d.get("f", []):
@@ -2569,7 +2653,12 @@ func _client_enter_state(st: String) -> void:
 	hud.set_mode(st)
 	match st:
 		M_LETTER:
-			hud.show_letter(Lore.LETTER_TITLE, Lore.LETTER_BODY,
+			var body: String = L10N.T(Lore.LETTER_BODY)
+			if chapter4_lost:
+				body += "\n\n" + L10N.T(Lore.LETTER_LOST)
+			elif chapter4_brought:
+				body += "\n\n" + L10N.T(Lore.LETTER_BROUGHT)
+			hud.show_letter(Lore.LETTER_TITLE, body,
 				last_stats + "\n" + Lore.LETTER_FOOTER)
 		M_FINAL:
 			hud.show_card(Lore.FINAL_TITLE, Lore.FINAL_SUB, Lore.FINAL_HINT, false)
@@ -2601,7 +2690,7 @@ func _to_menu() -> void:
 
 
 func start_run(squad := -1, p_mode := "story") -> void:
-	if net_mode == "host" and state == M_LOBBY:
+	if net_mode == "host":
 		_compact_slots()
 	var n: int = _squad_size() if squad < 0 else squad
 	if state == M_LOBBY:
@@ -2705,11 +2794,15 @@ func _open_letter() -> void:
 	_set_players_active(false)
 	last_stats = _stats_line()
 	hud.set_mode(M_LETTER)
-	var body: String = Lore.LETTER_BODY
+	# переводим по частям: склейка письма и приписки не является ключом
+	var body: String = L10N.T(Lore.LETTER_BODY)
 	if chapter4_lost:
-		body += "\n\n" + Lore.LETTER_LOST
+		body += "\n\n" + L10N.T(Lore.LETTER_LOST)
 	elif chapter4_brought:
-		body += "\n\n" + Lore.LETTER_BROUGHT
+		body += "\n\n" + L10N.T(Lore.LETTER_BROUGHT)
+	if net_mode == "host":
+		_broadcast("results", {"stats": last_stats, "letters": letters,
+			"lost": chapter4_lost, "brought": chapter4_brought})
 	hud.show_letter(Lore.LETTER_TITLE, body, last_stats + "\n" + Lore.LETTER_FOOTER)
 
 
@@ -2717,6 +2810,10 @@ func _show_final() -> void:
 	state = M_FINAL
 	hud.set_can_retry(net_mode != "client")
 	hud.set_mode(M_FINAL)
+	if net_mode == "host":
+		_broadcast("results", {"stats": last_stats, "letters": letters,
+			"ending": ending, "sub": _final_sub(),
+			"lost": chapter4_lost, "brought": chapter4_brought})
 	hud.show_card(Lore.FINAL_TITLE, _final_sub(), Lore.FINAL_HINT, false)
 
 
@@ -2751,6 +2848,10 @@ func _lose() -> void:
 	down_t = 0.0
 	raise_hold = 0.0
 	raise_actor = -1
+	wounded_index = -1
+	wounded_t = 0.0
+	carry_ids = []
+	_clear_combat_leftovers()
 	_set_players_active(false)
 	for e in enemies:
 		if is_instance_valid(e):
@@ -2762,6 +2863,9 @@ func _lose() -> void:
 	last_stats = _stats_line()
 	if mode == "survival":
 		last_stats += "\nВОЛН ПРОЙДЕНО: %d · РЕКОРД: %d" % [maxi(0, survival_wave - 1), record_wave]
+	if net_mode == "host":
+		_broadcast("results", {"stats": last_stats, "letters": letters,
+			"ending": ending, "lost": chapter4_lost, "brought": chapter4_brought})
 	hud.set_can_retry(net_mode != "client")
 	hud.set_mode(M_DEFEAT)
 	hud.show_card(Lore.DEFEAT_TITLE, Lore.DEFEAT_SUB + "\n\n" + last_stats, Lore.DEFEAT_HINT, true)
@@ -3084,6 +3188,8 @@ func place_mine(index: int) -> void:
 
 
 func _tick_mines(delta: float) -> void:
+	if state != M_PROLOGUE and state != M_BATTLE and state != M_SURVIVAL:
+		return
 	if mines.is_empty():
 		return
 	for m in mines.duplicate():
@@ -3303,12 +3409,18 @@ func do_raise() -> void:
 
 
 func _tick_down(delta: float) -> void:
+	if state != M_PROLOGUE and state != M_BATTLE and state != M_SURVIVAL:
+		return
 	if down_index < 0:
 		raise_actor = -1
 		return
 	if net_mode == "client":
 		return  # остаток времени, актёр и прогресс приходят снапшотом
+	var prev_actor := int(raise_actor)
 	raise_actor = _raise_actor()
+	if raise_actor < 0 or raise_actor != prev_actor:
+		# ушли или сменили помощника — прогресс сбрасывается
+		raise_hold = 0.0
 	down_t = maxf(0.0, down_t - delta)
 	if down_t <= 0.0:
 		down_index = -1
@@ -3609,10 +3721,10 @@ func boss_stomp(pos: Vector2, radius: float) -> void:
 	var hit := false
 	for p in players:
 		if is_instance_valid(p) and p.global_position.distance_to(pos) < radius:
-			hit = true
 			p.hurt_flash = 1.0
-			p.invuln = 1.0
-			p.knock = (p.global_position - pos).normalized() * 540.0
+			if p.invuln <= 0.0:
+				hit = true
+				p.knock = (p.global_position - pos).normalized() * 540.0
 	if hit:
 		damage(2, "stomp")
 
@@ -3797,6 +3909,21 @@ func _clear_run() -> void:
 		arena.reset()
 	if is_instance_valid(hud):
 		hud.set_subtitle("", Color.WHITE, "")
+
+
+## Новая глава начинается с начала окопа. Без этого глава 5 сразу
+## закрывалась бы, если отряд остался у метки выхода главы 4.
+func _place_squad_at_start() -> void:
+	var spots: Array = START_POS
+	for i in players.size():
+		var p = players[i]
+		if not is_instance_valid(p):
+			continue
+		p.global_position = spots[i % spots.size()]
+		p.velocity = Vector2.ZERO
+		p.knock = Vector2.ZERO
+		p.downed = false
+	nav_fields.clear()
 
 
 func _spawn_players(n: int) -> void:
@@ -4147,7 +4274,9 @@ func _tick_chapter_three(delta: float) -> void:
 			_spawn_wave(waves[wave_index], wave_index)
 			wave_index += 1
 		if captive_enemy == null and wave_index >= waves.size() and enemies.is_empty():
-			_spawn_officer()
+			officer_respawn -= delta
+			if officer_respawn <= 0.0:
+				_spawn_officer()
 			return
 		if wave_index >= waves.size() and captive_enemy == null:
 			# «языка» убили: следующий подойдёт, глава не встаёт намертво
@@ -4298,6 +4427,10 @@ func captive_dir(pos: Vector2) -> Vector2:
 ## Затопленный окоп: держим брод, потом отходим. Раненого несут двое —
 ## или не несут, и тогда он остаётся здесь.
 func _start_chapter_four() -> void:
+	if not _resolve_downed_for_transition():
+		return
+	_clear_combat_leftovers()
+	_place_squad_at_start()
 	chapter = 4
 	wave_index = 0
 	battle_elapsed = 0.0
@@ -4452,6 +4585,8 @@ func _go_wounded(victim := -1) -> void:
 ## Носилки: двое ближайших поднимают его и идут медленнее. Никто не держит —
 ## отсчёт идёт, и он не встанет.
 func _tick_wounded(delta: float) -> void:
+	if state != M_PROLOGUE and state != M_BATTLE and state != M_SURVIVAL:
+		return
 	if wounded_index < 0:
 		return
 	var body = player_at(wounded_index)
@@ -4493,6 +4628,8 @@ func _gone_player(p) -> void:
 	if p == null or not is_instance_valid(p):
 		return
 	var idx := int(p.index)
+	if not fallen_slots.has(idx):
+		fallen_slots.append(idx)
 	if players.has(p):
 		players.erase(p)
 	p.queue_free()
@@ -4555,8 +4692,18 @@ func _clear_combat_leftovers(wipe_enemies := true) -> void:
 	rings.clear()
 	beams.clear()
 	pull = {}
+	mines.clear()
 	enemy_mines.clear()
 	field_on = false
+	# умения ролей не переезжают в следующую главу
+	order_t = 0.0
+	order_cd = 0.0
+	order_age = 0.0
+	mine_hold = 0.0
+	mine_holder = -1
+	knife_hold = 0.0
+	raise_hold = 0.0
+	raise_actor = -1
 	if is_instance_valid(bullet_node):
 		for b in bullet_node.get_children():
 			if is_instance_valid(b):
@@ -4614,6 +4761,10 @@ func _wounded_saved() -> void:
 ## Передовая, потом поле: мины видит только сапёр (и то вблизи), а миномёты
 ## бьют по площадям без всякой видимости.
 func _start_chapter_five() -> void:
+	if not _resolve_downed_for_transition():
+		return
+	_clear_combat_leftovers()
+	_place_squad_at_start()
 	chapter = 5
 	wave_index = 0
 	battle_elapsed = 0.0
@@ -4771,7 +4922,7 @@ func _explode_enemy_mine(m: Dictionary, victim) -> void:
 		arena.add_impact(pos, Vector2.UP)
 	shake = maxf(shake, 16.0)
 	play_sfx("artillery")
-	if is_instance_valid(victim):
+	if is_instance_valid(victim) and victim.invuln <= 0.0:
 		victim.knock = (victim.global_position - pos).normalized() * 430.0
 		damage(MINE_BOOM_DAMAGE, "mine", victim.index)
 	_say_bark(Lore.CH5_MINE_STEP)
@@ -5496,6 +5647,8 @@ func _ring_damage(ring: Dictionary) -> void:
 func begin_eclipse() -> void:
 	eclipse_on = true
 	hud.set_eclipse(true)
+	if net_mode == "host":
+		_broadcast("eclipse", {"on": true})
 	arena.flash = maxf(arena.flash, 0.6)
 	play_sfx("radio")
 	_say_priority(Lore.ECLIPSE_LINES)
@@ -5504,6 +5657,10 @@ func begin_eclipse() -> void:
 func end_eclipse() -> void:
 	eclipse_on = false
 	hud.set_eclipse(false)
+	if net_mode == "host" and not eclipse_broadcast_off:
+		eclipse_broadcast_off = true
+		_broadcast("eclipse", {"on": false})
+		eclipse_broadcast_off = false
 
 
 ## Залп колец «по всей карте»: несколько колец в разных точках, с разбегом по времени.
@@ -5746,6 +5903,8 @@ func _on_boss_killed(e) -> void:
 	if boss == e:
 		boss = null
 	boss_spawned = false
+	if eclipse_on:
+		end_eclipse()
 	hud.clear_boss()
 	arena.flash = 1.0
 	shake = 14.0
@@ -7623,7 +7782,114 @@ func _selftest() -> void:
 		" expect true")
 	enemy_mines.clear()
 	
-		# платформа: Linux-ветки проверяются подменой — Linux-бинарник на Windows
+		# локализация: каждый перевод загружается и переводит реальные строки
+	var lang_ok := true
+	var lang_report: Array = []
+	for pair in L10N.LANGS:
+		var code := String(pair[0])
+		if code == "ru":
+			continue
+		var loaded: bool = L10N.set_lang(code)
+		var translated: String = L10N.T("НАСТРОЙКИ")
+		var count: int = L10N.table.size()
+		lang_report.append("%s=%d" % [code, count])
+		if not loaded or count < 100 or translated == "НАСТРОЙКИ":
+			lang_ok = false
+			print("L10N FAIL: ", code, " loaded=", loaded, " count=", count,
+				" translated=", translated)
+	L10N.set_lang("ru")
+	# смена языка на лету: статические подписи HUD перерисовываются
+	var hud_ok := true
+	if is_instance_valid(hud):
+		L10N.set_lang("en")
+		hud.refresh_language()
+		if hud.letter_btn.text != "NEXT":
+			hud_ok = false
+		L10N.set_lang("ru")
+		hud.refresh_language()
+	print("TEST: translations loaded=", lang_ok, " (", ", ".join(lang_report),
+		") hot switch=", hud_ok, " expect true/true")
+
+	# офицер сдаётся даже при избыточном уроне (улучшения «урон» его не убивают)
+	start_run(-1, "story")
+	await _frames(3)
+	_start_chapter_three()
+	await _frames(2)
+	_spawn_officer()
+	await _frames(2)
+	var officer_ok := false
+	if is_instance_valid(captive_enemy):
+		captive_enemy.take_hit(5, Vector2.RIGHT)
+		await _frames(2)
+		officer_ok = is_instance_valid(captive_enemy) and captive_enemy.captive
+	print("TEST: офицер сдаётся при уроне 5=", officer_ok, " expect true")
+
+	# переход 3→4: упавший поднят, бой вычищен, отряд в начале окопа
+	start_run(-1, "story")
+	await _frames(3)
+	_start_chapter_three()
+	await _frames(2)
+	_go_down()
+	var down_before: int = down_index
+	var old_enemies: Array = enemies.duplicate()
+	_start_chapter_four()
+	await _frames(2)
+	var place_ok := true
+	for p in players:
+		if is_instance_valid(p) and p.global_position.x > 900.0:
+			place_ok = false
+	# новая глава сразу спавнит свои волны, поэтому проверяем не пустоту,
+	# а что старые враги вычищены и подъём/снаряды разрешены
+	var old_alive := 0
+	for oe in old_enemies:
+		if is_instance_valid(oe):
+			old_alive += 1
+	var trans_ok := down_index == -1 and old_alive == 0 and place_ok \
+			and strikes.is_empty() and mines.is_empty()
+	_start_chapter_five()
+	await _frames(2)
+	var place5_ok := true
+	for p in players:
+		if is_instance_valid(p) and p.global_position.x > 900.0:
+			place5_ok = false
+	print("TEST: переход 3→4 подъём/чистка=", trans_ok, " 4→5 старт с начала=", place5_ok,
+		" (был down ", down_before, " старых врагов осталось ", old_alive,
+		" strikes ", strikes.size(), " mines ", mines.size(), ") expect true/true")
+
+	# выбывшие в главе 4 попадают в список павших (бар и финал)
+	start_run(-1, "story")
+	await _frames(3)
+	_start_chapter_four()
+	await _frames(2)
+	hp = 0
+	_go_wounded()
+	_go_wounded()
+	var fallen_ok: bool = fallen_slots.size() >= 1
+	print("TEST: потери главы 4 в павших=", fallen_ok, " записей ", fallen_slots.size(),
+		" expect true")
+
+	# прогресс подъёма не копится, когда рядом никого
+	start_run(-1, "story")
+	await _frames(3)
+	_begin_battle()
+	await _frames(2)
+	_go_down()
+	raise_hold = 0.7
+	_tick_down(0.1)
+	var hold_ok: bool = raise_hold < 0.05
+	print("TEST: прогресс подъёма сбрасывается=", hold_ok, " hold=", raise_hold, " expect true")
+
+	# локализация не портит ники и предпочитает длинный шаблон
+	L10N.set_lang("en")
+	var nickline: String = L10N.T("▸1 СЕРЖАНТ — ВЫШКА★")
+	var versionline: String = L10N.T("ДОСТУПНА ВЕРСИЯ 1.3.0 · заметка")
+	var i18n_ok: bool = nickline.contains("ВЫШКА") and not nickline.contains("YOUШКА") \
+			and versionline.contains("VERSION") and not versionline.contains("ВЕРСИЯ")
+	L10N.set_lang("ru")
+	print("TEST: локаль не портит ники=", nickline, " | шаблон версии=", versionline,
+		" expect true")
+
+	# платформа: Linux-ветки проверяются подменой — Linux-бинарник на Windows
 	# не запустить, но выбор архива, имён файлов и сравнение путей проверить надо
 	update.win_id = "winid"
 	update.win_size = 111

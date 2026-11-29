@@ -235,6 +235,10 @@ def main() -> int:
             if sha and local.stat().st_size != size:
                 raise SystemExit("локальный %s (%d) не совпадает с облачным (%d) — пересобери"
                                  % (name, local.stat().st_size, size))
+            if not sha:
+                raise SystemExit("нет локального %s — не могу посчитать sha256; "
+                                 "положи архив в release/ или выпусти обе платформы"
+                                 % local.name)
             packs[key] = {"id": found[0], "size": size, "sha": sha}
         if not packs:
             raise SystemExit("нечего писать в манифест")
@@ -273,9 +277,16 @@ def main() -> int:
     if not packs:
         raise SystemExit("ни одной платформы не собралось — манифест не трогаю")
 
-    # чужие платформы не выкидываем: если выпускаем только одну, блок другой
-    # берём из текущего манифеста
+    # чужие платформы не выкидываем, но частичный выпуск новой версии опасен:
+    # вторая ОС увидит «доступна N», скачает архив прошлой версии и зациклится
     keep = read_manifest(doc_id) if len(packs) < len(PLATFORMS) else {}
+    if len(packs) < len(PLATFORMS):
+        kept = str(keep.get("version") or "")
+        if kept != version:
+            raise SystemExit(
+                "частичный выпуск: в манифесте версия %s, а выпускается %s. "
+                "Собери обе платформы, иначе вторая ОС будет качать прошлый архив"
+                % (kept or "нет", version))
     rewrite_doc(doc_id, manifest_text(version, packs, notes, date, keep, args.channel))
 
     # прошлые архивы удаляем только теперь, когда манифест уже на новый файл

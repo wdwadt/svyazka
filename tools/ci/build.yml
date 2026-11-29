@@ -1,8 +1,9 @@
-# Сборка «Связки» в GitHub Actions (шаблон для публичного репозитория).
+# Сборка «Связки» в GitHub Actions (для публичного репозитория).
 #
-# Что делает: собирает Windows- и Linux-бинарник Godot 4.7.2, гоняет headless
-# проверки и кладёт архивы в артефакты. Блок подписи SignPath включается после
-# одобрения заявки: раскомментировать job sign и завести секреты/переменные.
+# Что делает: импортирует ресурсы, гоняет headless-проверки, собирает Windows-
+# и Linux-бинарник Godot 4.7.2 и кладёт архивы в артефакты. Блок подписи
+# SignPath включается после одобрения заявки: раскомментировать job sign
+# и завести секреты/переменные.
 #
 # Локально workflow не запускается: это файл для .github/workflows/ публичного
 # репозитория (tools/make_public_repo.py копирует его туда).
@@ -37,6 +38,16 @@ jobs:
           mv templates ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           godot --version
 
+      - name: Проверить переводы
+        run: |
+          set -e
+          python3 tools/i18n_check.py --strict
+
+      - name: Импорт ресурсов
+        run: |
+          set -e
+          godot --headless --path . --import
+
       - name: Проверки (selftest, smoke, campaign)
         run: |
           set -e
@@ -51,7 +62,7 @@ jobs:
       - name: Собрать Windows и Linux
         run: |
           set -e
-          godot --headless --path . --import || true
+          mkdir -p build
           godot --headless --path . --export-release "Windows Desktop" build/Svyazka.exe
           godot --headless --path . --export-release "Linux" build/Svyazka.x86_64
           ls -lh build/

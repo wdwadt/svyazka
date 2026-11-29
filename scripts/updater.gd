@@ -472,8 +472,9 @@ func restart_to_apply() -> bool:
 ## и обычную игру запускать не надо.
 static func apply_pending() -> bool:
 	var base := OS.get_executable_path().get_base_dir()
-	# новый экзешник лежит в подпапке: apply.cfg ищем и рядом, и на уровень выше
-	var dirs := [base, base.get_base_dir()]
+	# apply.cfg ищем рядом, на уровень выше и в пользовательской папке
+	# (ручной режим: игра в Program Files кладёт обновление в user://_update)
+	var dirs := _search_dirs()
 	for d in dirs:
 		var cfg_path := String(d).path_join(APPLY_CFG)
 		if not FileAccess.file_exists(cfg_path):
@@ -493,6 +494,13 @@ static func apply_pending() -> bool:
 		_replace_and_relaunch(source, target, base, cfg_path, version)
 		return true
 	return false
+
+
+## Где искать apply.cfg: рядом с игрой, на уровень выше и в user://_update.
+static func _search_dirs() -> Array:
+	var base := OS.get_executable_path().get_base_dir()
+	var user_dir := ProjectSettings.globalize_path("user://").path_join(UPDATE_DIR)
+	return [base, base.get_base_dir(), user_dir]
 
 
 ## Сравнение путей: в Windows регистр и слэши не важны, в Linux путь
@@ -530,6 +538,9 @@ static func _replace_and_relaunch(source: String, target: String, dir: String, c
 		# cfg убираем только при успехе: иначе повтор при следующем запуске
 		# уже невозможен, а старая версия осталась
 		DirAccess.remove_absolute(cfg_path)
+		# исходный новый бинарник больше не нужен: он скопирован на место
+		if not _same_path(source, target) and FileAccess.file_exists(source):
+			DirAccess.remove_absolute(source)
 		OS.create_process(target, [])
 	OS.delay_msec(400)
 
@@ -558,8 +569,7 @@ static func cleanup_after_apply(current_version: String) -> void:
 
 ## Есть ли уже готовое (скачанное) обновление, ждущее перезапуска.
 static func pending() -> Dictionary:
-	var base := OS.get_executable_path().get_base_dir()
-	for d in [base, base.get_base_dir()]:
+	for d in _search_dirs():
 		var cfg_path := String(d).path_join(APPLY_CFG)
 		if not FileAccess.file_exists(cfg_path):
 			continue

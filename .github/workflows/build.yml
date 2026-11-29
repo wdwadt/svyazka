@@ -38,6 +38,11 @@ jobs:
           mv templates ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           godot --version
 
+      - name: Проверить переводы
+        run: |
+          set -e
+          python3 tools/i18n_check.py --strict
+
       - name: Импорт ресурсов
         run: |
           set -e

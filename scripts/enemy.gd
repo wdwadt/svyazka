@@ -596,11 +596,17 @@ func _do_slam() -> void:
 		return
 	squad.play_sfx("squad_hit")
 	squad.shake = maxf(squad.shake, 13.0)
+	var hit := false
 	for pl in squad.players:
 		if is_instance_valid(pl) and pl.global_position.distance_to(global_position) < SLAM_RADIUS:
+			hit = true
+			pl.hurt_flash = 1.0
 			if pl.invuln <= 0.0:
 				pl.knock = (pl.global_position - global_position).normalized() * 520.0
-			squad.on_player_hit(self, pl)
+	if hit:
+		# один замах — одно сердце: раньше on_player_hit звался на каждого
+		# бойца в радиусе, и удар снимал 3–4 сердца за раз
+		squad.damage(1, "slam")
 
 
 ## Миномётчик: держит дистанцию и кладёт три снаряда по площадям.
@@ -661,6 +667,16 @@ func take_hit(dmg: int, dir: Vector2) -> void:
 			squad.play_sfx("deflect")
 			squad._fx_impact(global_position + dir * radius, dir)
 		return
+	if kind == "officer":
+		# «язык» не умирает от избыточного урона: даже с улучшениями он
+		# должен сдаться, иначе глава 3 становится непроходимой
+		hp = 1
+		flash = 1.0
+		if squad != null:
+			squad.play_sfx("enemy_hit")
+			squad._fx_blood(global_position, dir)
+			squad.on_officer_surrenders(self)
+		return
 	hp -= dmg
 	flash = 1.0
 	if squad != null:
@@ -671,9 +687,6 @@ func take_hit(dmg: int, dir: Vector2) -> void:
 			squad.on_enemy_killed(self)
 		else:
 			queue_free()
-	elif kind == "officer" and hp <= 1 and squad != null:
-		# «язык» не умирает от одного попадания в живот — он сдаётся
-		squad.on_officer_surrenders(self)
 
 
 func look_direction() -> Vector2:

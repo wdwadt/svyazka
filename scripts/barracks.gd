@@ -1,4 +1,5 @@
 extends Node2D
+const L10N := preload("res://scripts/i18n.gd")
 ## Казарма: комната лобби, где отряд стоит до боя.
 ##
 ## Хост у левой стены крутит настройки, остальные видят только адрес и состав
@@ -232,11 +233,11 @@ func _draw_poster() -> void:
 	var r := Rect2(806.0, 108.0, 92.0, 64.0)
 	draw_rect(r, Color(0.60, 0.54, 0.40))
 	draw_rect(r, Color(0.29, 0.23, 0.15), false, 2.0)
-	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 19.0), "СМЕНА",
+	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 19.0), L10N.T("СМЕНА"),
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color(0.24, 0.16, 0.10))
-	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 35.0), "СЕМЬ",
+	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 35.0), L10N.T("СЕМЬ"),
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color(0.24, 0.16, 0.10))
-	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 51.0), "ДНЕЙ",
+	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 51.0), L10N.T("ДНЕЙ"),
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color(0.24, 0.16, 0.10))
 
 
