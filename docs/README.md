@@ -27,6 +27,7 @@
 | [14-review-prompts.md](14-review-prompts.md) | промпты ревью-агентов и порядок внешней проверки релиза |
 | [15-signing.md](15-signing.md) | подпись кода и SmartScreen: что бесплатно, что требует денег и сертификата |
 | [16-open-source-signing.md](16-open-source-signing.md) | план перехода на открытые исходники и бесплатную подпись SignPath Foundation |
+| [signpath-application.md](signpath-application.md) | готовый текст заявки в SignPath Foundation (копировать в форму) |
 
 ## Что лежит в корне проекта
 
