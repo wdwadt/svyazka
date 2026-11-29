@@ -1,5 +1,8 @@
 # СВЯЗКА
 
+[![CI](https://github.com/wdwadt/svyazka/actions/workflows/build.yml/badge.svg)](https://github.com/wdwadt/svyazka/actions/workflows/build.yml) [![Release](https://img.shields.io/github/v/release/wdwadt/svyazka)](https://github.com/wdwadt/svyazka/releases) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+
+
 Сюжетный кооп на четверых за одним экраном. Один запас жизни на всех и одна верёвка на четверых.
 **Версия 1.3.0.** Кампания целиком: **пролог + семь глав**, четыре роли отряда,
 нож и три финала. Геймпады поддерживаются: пады раздаются бойцам по порядку.
