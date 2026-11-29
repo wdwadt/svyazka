@@ -1,0 +1,87 @@
+# Сборка «Связки» в GitHub Actions (шаблон для публичного репозитория).
+#
+# Что делает: собирает Windows- и Linux-бинарник Godot 4.7.2, гоняет headless
+# проверки и кладёт архивы в артефакты. Блок подписи SignPath включается после
+# одобрения заявки: раскомментировать job sign и завести секреты/переменные.
+#
+# Локально workflow не запускается: это файл для .github/workflows/ публичного
+# репозитория (tools/make_public_repo.py копирует его туда).
+
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Установить Godot и шаблоны экспорта
+        run: |
+          set -e
+          cd "$HOME"
+          curl -sSLo godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          chmod +x "Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+          sudo mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          curl -sSLo templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates
+          mv templates ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          godot --version
+
+      - name: Проверки (selftest, smoke, campaign)
+        run: |
+          set -e
+          godot --headless --path . -- --selftest | tee selftest.log
+          godot --headless --path . -- --smoke | tee smoke.log
+          godot --headless --path . -- --campaign-test | tee campaign.log
+          grep -q "SELFTEST DONE" selftest.log
+          grep -q "SMOKE OK" smoke.log
+          grep -q "CAMPAIGN OK" campaign.log
+          ! grep -q "FAIL" selftest.log
+
+      - name: Собрать Windows и Linux
+        run: |
+          set -e
+          godot --headless --path . --import || true
+          godot --headless --path . --export-release "Windows Desktop" build/Svyazka.exe
+          godot --headless --path . --export-release "Linux" build/Svyazka.x86_64
+          ls -lh build/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: svyazka-binaries
+          path: |
+            build/Svyazka.exe
+            build/Svyazka.x86_64
+
+  # Подпись через SignPath Foundation (после одобрения заявки).
+  # Нужны: SIGNPATH_API_TOKEN (secret), SIGNPATH_ORGANIZATION_ID (secret),
+  # имена проекта/политики/артефакта — см. кабинет SignPath.
+  # sign:
+  #   needs: export
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/download-artifact@v4
+  #       with:
+  #         name: svyazka-binaries
+  #     - uses: signpath/github-action-submit-signing-request@v1
+  #       with:
+  #         api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+  #         organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+  #         project-slug: svyazka
+  #         signing-policy-slug: release-signing
+  #         artifact-configuration-slug: windows-exe
+  #         wait-for-completion: true
+  #     - uses: actions/upload-artifact@v4
+  #       with:
+  #         name: svyazka-signed
+  #         path: "**/Svyazka.exe"

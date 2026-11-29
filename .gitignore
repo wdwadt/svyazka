@@ -1,0 +1,12 @@
+# Godot
+.godot/
+*.import
+export.cfg
+# сборка и релизы
+build/
+release/
+*.zip
+*.exe
+# служебное
+__pycache__/
+*.pyc

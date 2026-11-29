@@ -1,0 +1,22 @@
+config_version=5
+
+[application]
+
+config/name="Связка"
+config/description="Сюжетный кооп на четверых за одним экраном: один запас жизни на всех и одна верёвка."
+config/icon="res://icon.png"
+config/version="1.2.4"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.04, 0.04, 0.045, 1)
