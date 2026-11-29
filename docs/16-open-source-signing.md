@@ -56,16 +56,10 @@ Foundation» вместо платного сертификата. Пока — 
 1. **Лицензия выбрана: GNU GPL v3.0.** Текст лежит в `tools/licenses/GPL-3.0.txt`, `make_public_repo.py --license gpl3`
    копирует его в `LICENSE`. Коммерческих закрытых форков по GPL быть
    не может — это осознанное решение.
-2. **Создать публичный репозиторий** (GitHub) и запушить исходники.
-   Готовая папка уже собрана: `games/svyazka-public` (git инициализирован,
-   лежит рядом с игрой). Остаётся создать пустой репозиторий на GitHub и:
-   ```
-   cd games/svyazka-public
-   git remote add origin https://github.com/<аккаунт>/svyazka.git
-   git branch -M main && git push -u origin main
-   ```
-   `python tools/make_public_repo.py --out ../svyazka-public --license gpl3`
-   затем `git init`, первый коммит, `git remote add origin …`, `git push`.
+2. **Публичный репозиторий создан:** https://github.com/wdwadt/svyazka
+   (публичный, GPL-3.0, 100 файлов, CI `build` зелёный, релиз `v1.2.4`).
+   Локальная копия для правок — `games/svyazka-public`; заливка без git-токена:
+   `python github_mcp/push_local.py file <repo> <путь> <файл>` или `tree`.
 3. **Настроить сборку в CI**: workflow `tools/ci/build.yml` → `.github/workflows/build.yml`
    собирает обе платформы Godot 4.7.2 и выкладывает артефакты. Релизы в игре
    продолжают жить на Drive, подпись нужна только для exe.
