@@ -276,6 +276,7 @@ def main() -> int:
         if not check_release_matches(version, args.force):
             return 1
         notes = args.notes.strip() or "обновление %s" % version
+        cloud = read_manifest(doc_id)
         packs = {}
         for key, cfg in PLATFORMS.items():
             if not selected(args, key):
@@ -296,6 +297,13 @@ def main() -> int:
                 raise SystemExit("нет локального %s — не могу посчитать sha256; "
                                  "положи архив в release/ или выпусти обе платформы"
                                  % local.name)
+            # --manifest-only имеет смысл, только если облачный архив уже этот же:
+            # иначе sha в манифесте разойдётся с файлом у игрока
+            cloud_sha = cloud.get("linux_sha256" if key == "linux" else "sha256", "")
+            if cloud_sha and cloud_sha != sha and not args.force:
+                raise SystemExit("ОТКАЗ: локальный %s не совпадает по sha256 с облачным "
+                                 "манифестом (%s) — это не тот архив; сначала залей файлы"
+                                 % (name, cloud_sha[:12]))
             packs[key] = {"id": found[0], "size": size, "sha": sha}
         if not packs:
             raise SystemExit("нечего писать в манифест")

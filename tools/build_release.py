@@ -53,7 +53,8 @@ def backup_templates(platform_dir: pathlib.Path, names: list[str]) -> dict[str, 
 
 def fix_version_text(data: bytes, version: str) -> bytes:
     text = data.decode("utf-8", errors="replace")
-    text = re.sub(r"\b1\.3\.0\b", version, text)
+    # в шаблонах версия встречается и в «Версия 1.3.0», и в путях — меняем все
+    text = re.sub(r"\b\d+\.\d+\.\d+\b", version, text)
     return text.encode("utf-8")
 
 

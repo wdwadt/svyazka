@@ -5,7 +5,7 @@ config_version=5
 config/name="Связка"
 config/description="Сюжетный кооп на четверых за одним экраном: один запас жизни на всех и одна верёвка."
 config/icon="res://icon.png"
-config/version="1.4.1"
+config/version="1.4.2"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 

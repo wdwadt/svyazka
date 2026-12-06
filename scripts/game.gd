@@ -415,6 +415,11 @@ var reconnect_until := 0.0
 ## Номер снапшота: клиент не применяет старый/повторный пакет.
 var snap_seq := 0
 var last_snap_seq := -1
+## Эпоха забега: хост увеличивает её на каждом start_run, клиент по ней
+## сбрасывает номер снапшота, если вернулся уже в другой забег.
+var run_epoch := 0
+var snap_epoch := -1
+var snap_dropped := 0
 
 
 func _ready() -> void:
@@ -1169,12 +1174,14 @@ func srv_hello(uid: String, nick := "") -> void:
 func _reset_snapshot_seq() -> void:
 	snap_seq = 0
 	last_snap_seq = -1
+	snap_epoch = -1
 
 
 func _on_connected_to_server() -> void:
 	if net_mode != "client":
 		return
 	connecting = false
+	_reset_snapshot_seq()
 	if reconnecting:
 		# это попытка вернуться: не сбрасываем дедлайн, ждём assign от хоста
 		hud.set_status("connect", "ПЕРЕПОДКЛЮЧАЕМСЯ · ЖДЁМ ОТВЕТ ХОСТА")
@@ -1451,7 +1458,7 @@ func _lobby_roster() -> Array:
 				marks += " H"           # хост (глиф ★ нет в шрифте)
 			if bool(slot_ready.get(i, false)) and i != 0:
 				marks += " +"           # готов (глиф ✓ нет в шрифте)
-			var lead := "▸" if i == my_slot else " "
+			var lead := ">" if i == my_slot else " "
 			d["text"] = "%s%d %s — %s%s" % [lead, i + 1, Lore.ROLES[i], _raw(nick), marks]
 			d["taken"] = true
 		else:
@@ -1708,7 +1715,7 @@ func _refresh_update_hud() -> void:
 	hud.set_update(text, btn, can, bar)
 	var menu_hint := ""
 	if update.state == "available":
-		menu_hint = "В ОБЛАКЕ ВЕРСИЯ %s · НАСТРОЙКИ → ПРОВЕРИТЬ ОБНОВЛЕНИЯ" % update.latest
+		menu_hint = "В ОБЛАКЕ ВЕРСИЯ %s · НАСТРОЙКИ -> ПРОВЕРИТЬ ОБНОВЛЕНИЯ" % update.latest
 	elif update.state == "ready":
 		menu_hint = "ОБНОВЛЕНИЕ СКАЧАНО · НАСТРОЙКИ → ПЕРЕЗАПУСТИТЬ И ОБНОВИТЬ"
 	hud.set_menu_update(menu_hint)
@@ -2268,7 +2275,12 @@ func _compact_slots() -> void:
 	if net_mode != "host":
 		return
 	var old_slots: Array = []
-	var keys: Array = slot_peer.keys()
+	var seen := {}
+	for s in slot_peer.keys():
+		seen[int(s)] = true
+	for s in slot_grace.keys():
+		seen[int(s)] = true
+	var keys: Array = seen.keys()
 	keys.sort()
 	for s in keys:
 		old_slots.append(int(s))
@@ -2306,6 +2318,13 @@ func _compact_slots() -> void:
 			continue  # хост уже стоит на нуле
 		var pid := int(old_peer.get(old_slot, 0))
 		var uid := String(uid_of_peer.get(pid, ""))
+		# придержанное место без пира: тело не создаём, но grace переносим
+		if pid == 0 and old_grace.has(old_slot):
+			slot_grace[i] = float(old_grace[old_slot])
+			for u2 in old_grace_slot.keys():
+				if int(old_grace_slot[u2]) == old_slot:
+					grace_slot[u2] = i
+			continue
 		slot_peer[i] = pid
 		slot_nick[i] = String(old_nick.get(old_slot, ""))
 		slot_ready[i] = bool(old_ready.get(old_slot, false))
@@ -2394,6 +2413,7 @@ func _build_snapshot() -> Dictionary:
 	return {
 		"v": 5,
 		"sq": snap_seq,
+		"ep": run_epoch,
 		"hp": hp,
 		"maxhp": max_hp,
 		"ch": chapter,
@@ -2435,10 +2455,21 @@ func _apply_snapshot(d: Dictionary) -> void:
 	if not d.has("hp") or not d.has("st"):
 		_log_net("битый снапшот: нет hp/st, ключи " + str(d.keys()))
 		return
+	# эпоха забега: если хост перезапустил забег, клиент сбрасывает счётчик,
+	# иначе после реконнекта (last_snap_seq с прошлого забега) все новые
+	# снапшоты отбрасывались бы до конца забега
+	var ep := int(d.get("ep", 0))
+	if snap_epoch < 0 or ep > snap_epoch:
+		snap_epoch = ep
+		last_snap_seq = -1
+	elif ep < snap_epoch:
+		snap_dropped += 1
+		return
 	# номер пакета: старый или повторный снапшот не должен откатывать
 	# hp/chapter/state (потеря переупорядоченных unreliable-пакетов)
 	var sq := int(d.get("sq", -1))
 	if sq >= 0 and last_snap_seq >= 0 and sq <= last_snap_seq:
+		snap_dropped += 1
 		return
 	if sq >= 0:
 		last_snap_seq = sq
@@ -2568,6 +2599,7 @@ func _apply_event(kind: String, d: Dictionary) -> void:
 	match kind:
 		"assign":
 			my_slot = int(d["slot"])
+			_reset_snapshot_seq()
 			reconnecting = false
 			reconnect_until = 0.0
 			reconnect_t = 0.0
@@ -2762,6 +2794,7 @@ func _to_menu() -> void:
 
 func start_run(squad := -1, p_mode := "story") -> void:
 	_reset_snapshot_seq()
+	run_epoch += 1
 	if net_mode == "host":
 		_compact_slots()
 	var n: int = _squad_size() if squad < 0 else squad
@@ -7913,6 +7946,12 @@ func _selftest() -> void:
 		and (sp.size() < 16 or int(sp[8]) == 2)
 	print("TEST: снапшот с номерами бойцов=", snap_idx_ok, " бойцов ", players.size(),
 		" expect true")
+	var sn_a: Dictionary = _build_snapshot()
+	var sn_b: Dictionary = _build_snapshot()
+	print("TEST: снапшот нумеруется=",
+		int(sn_b.get("sq", 0)) == int(sn_a.get("sq", 0)) + 1,
+		" эпоха стабильна=", int(sn_a.get("ep", -1)) == int(sn_b.get("ep", -2)),
+		" expect true/true")
 	
 	# мины поля не появляются под бойцами
 	start_run(-1, "story")
@@ -8038,6 +8077,15 @@ func _selftest() -> void:
 	var nick_kept: String = L10N.T("БОЕЦ: " + _raw("СНЕЖОК"))
 	print("TEST: ник в маркерах не переводится=", nick_kept.contains("СНЕЖОК"),
 		" expect true")
+	L10N.set_lang("en")
+	if is_instance_valid(hud):
+		hud.refresh_language()
+	var ph_ok: bool = is_instance_valid(hud.nick_edit) \
+		and hud.nick_edit.placeholder_text == L10N.T("ВАШ НИК")
+	L10N.set_lang("ru")
+	if is_instance_valid(hud):
+		hud.refresh_language()
+	print("TEST: плейсхолдер ника переводится=", ph_ok, " expect true")
 
 	# платформа: Linux-ветки проверяются подменой — Linux-бинарник на Windows
 	# не запустить, но выбор архива, имён файлов и сравнение путей проверить надо
@@ -8058,9 +8106,10 @@ func _selftest() -> void:
 		and U._new_bin_name() == "Svyazka.new" and U._default_bin_name() == "Svyazka.x86_64" \
 		and U._is_binary_name("Svyazka.x86_64", "Svyazka.x86_64") \
 		and not U._same_path("/home/Я/Svyazka.x86_64", "/home/я/Svyazka.x86_64")
-	U.os_override = ""
+	U.os_override = "Windows"
 	var plat_paths: bool = U.is_windows() \
 		and U._same_path("C:\\Игры\\Svyazka.exe", "c:/игры/svyazka.exe")
+	U.os_override = ""
 	print("TEST: платформа win=", plat_win, " linux=", plat_lin, " пути=", plat_paths,
 		" expect true/true/true")
 

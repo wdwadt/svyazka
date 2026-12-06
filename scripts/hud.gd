@@ -331,6 +331,7 @@ func _build_lobby() -> void:
 	nick_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nick_edit.max_length = 12
 	nick_edit.add_theme_font_size_override("font_size", 16)
+	nick_edit.add_theme_font_override("font", UITheme.mono(16))
 	nick_edit.add_theme_color_override("font_color", Color(0.96, 0.92, 0.82))
 	nick_edit.add_theme_color_override("font_placeholder_color", Color(0.55, 0.52, 0.45))
 	nick_edit.add_theme_color_override("caret_color", Color(0.96, 0.86, 0.60))
@@ -469,6 +470,10 @@ func _build_settings() -> void:
 
 func _slider(screen: String, pos: Vector2, sz: Vector2) -> HSlider:
 	var s := HSlider.new()
+	s.add_theme_stylebox_override("slider",
+		_box(Color(0.10, 0.12, 0.14, 0.95), Color(0.30, 0.28, 0.24), 1))
+	s.add_theme_stylebox_override("grabber_area", _box(UITheme.BRASS, UITheme.BRASS, 1))
+	s.add_theme_stylebox_override("grabber_area_highlight", _box(UITheme.LAMP, UITheme.LAMP, 1))
 	s.position = pos
 	s.size = sz
 	s.min_value = 0
@@ -547,7 +552,7 @@ func _build_pause() -> void:
 	save_btns.append(_button("pause", "СОХРАНИТЬ И ВЫЙТИ", Vector2(400, 404), Vector2(480, 54), "save_quit"))
 	_button("pause", "В МЕНЮ", Vector2(400, 472), Vector2(480, 54), "menu")
 	_button("pause", "ВЫХОД ИЗ ИГРЫ", Vector2(400, 540), Vector2(480, 54), "quit")
-	pause_status = _label("pause", "", Vector2(380, 552), Vector2(520, 24), 12,
+	pause_status = _label("pause", "", Vector2(0, 638), Vector2(1280, 20), 11,
 		Color(0.75, 0.85, 0.55))
 
 
@@ -715,7 +720,7 @@ func set_lobby_role(is_host: bool, ready_on: bool) -> void:
 	var in_lobby: bool = mode == "lobby"
 	if is_instance_valid(ready_btn):
 		ready_btn.visible = in_lobby and not is_host
-		ready_btn.text = _t("ГОТОВ ✓" if ready_on else "Я ГОТОВ")
+		ready_btn.text = _t("ГОТОВ" if ready_on else "Я ГОТОВ")
 	if is_instance_valid(start_btn):
 		start_btn.visible = in_lobby and is_host
 	if is_instance_valid(lobby_set_title):
@@ -1038,9 +1043,9 @@ func _draw() -> void:
 		if mode == "settings":
 			draw_rect(Rect2(320.0, 396.0, 640.0, 1.0), Color(0.45, 0.40, 0.30, 0.45))
 			if upd_progress >= 0.0:
-				draw_rect(Rect2(320.0, 499.0, 672.0, 4.0), Color(0.17, 0.16, 0.14))
+				draw_rect(Rect2(320.0, 499.0, 672.0, 4.0), UITheme.RAISED)
 				draw_rect(Rect2(320.0, 499.0, 672.0 * clampf(upd_progress, 0.0, 1.0), 4.0),
-					Color(0.88, 0.74, 0.38))
+					UITheme.BRASS)
 	elif mode == "letter":
 		draw_rect(full, Color(0.02, 0.02, 0.03, 0.86))
 		draw_rect(Rect2(186.0, 62.0, 908.0, 548.0), Color(0.0, 0.0, 0.0, 0.45))
@@ -1054,6 +1059,7 @@ func _draw() -> void:
 	elif mode == "defeat":
 		draw_rect(full, Color(0.055, 0.012, 0.012, 0.82))
 	else:
+		_draw_scout()
 		_draw_hud_bands()
 		_draw_hearts()
 		_draw_skills()
@@ -1066,7 +1072,6 @@ func _draw() -> void:
 			draw_rect(full, Color(0.12, 0.005, 0.0, 0.34))
 			draw_rect(Rect2(0.0, 0.0, 1280.0, 5.0), Color(0.95, 0.30, 0.20, 0.5))
 			draw_rect(Rect2(0.0, 715.0, 1280.0, 5.0), Color(0.95, 0.30, 0.20, 0.5))
-		_draw_scout()
 		_draw_nicks()
 		_draw_subtitle()
 	if game != null and bool(game.debug_walls) and is_instance_valid(game.arena):
@@ -1099,7 +1104,7 @@ func _draw_skills() -> void:
 	var w := 244.0
 	var rows: int = clampi(list.size(), 1, 4)
 	var h := 38.0 + float(rows) * 52.0
-	draw_rect(Rect2(x, y, w, h), UITheme.PANEL_SOFT)
+	draw_rect(Rect2(x, y, w, h), Color(0.039, 0.055, 0.071, 0.78))
 	draw_rect(Rect2(x, y, w, h), UITheme.GRID_LINE, false, 1.0)
 	draw_rect(Rect2(x, y, w, 2.0), UITheme.BRASS)
 	draw_string(UITheme.mono(10), Vector2(x + 14.0, y + 18.0), _t("УМЕНИЯ"),

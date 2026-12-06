@@ -93,8 +93,13 @@ def check(path: pathlib.Path) -> int:
             print("   факт:", "/".join(actual), " ожидали:", "/".join(want))
     print("TEST-строк: %d, проверено: %d, пропущено (формулы/строки): %d, расхождений: %d"
           % (total, checked, skipped, bad))
-    if checked < 40:
-        print("ОШИБКА: слишком мало проверяемых строк — лог обрезан или сломан формат")
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if "SELFTEST DONE" not in text:
+        print("ОШИБКА: в логе нет SELFTEST DONE — прогон упал или обрезан")
+        return 1
+    if total < 90 or checked < 45:
+        print("ОШИБКА: TEST-строк %d, проверяемых %d — меньше базовых 90/45; "
+              "лог обрезан или часть проверок пропала" % (total, checked))
         return 1
     return 1 if bad else 0
 
