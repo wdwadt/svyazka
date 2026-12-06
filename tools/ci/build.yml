@@ -58,6 +58,7 @@ jobs:
           grep -q "SMOKE OK" smoke.log
           grep -q "CAMPAIGN OK" campaign.log
           ! grep -q "FAIL" selftest.log
+          python3 tools/check_selftest.py selftest.log
 
       - name: Собрать Windows и Linux
         run: |
@@ -66,6 +67,13 @@ jobs:
           godot --headless --path . --export-release "Windows Desktop" build/Svyazka.exe
           godot --headless --path . --export-release "Linux" build/Svyazka.x86_64
           ls -lh build/
+
+      - name: Запустить собранный Linux-бинарник (headless smoke)
+        run: |
+          set -e
+          chmod +x build/Svyazka.x86_64
+          timeout 120 build/Svyazka.x86_64 --headless -- --smoke | tee smoke_bin.log
+          grep -q "SMOKE OK" smoke_bin.log
 
       - uses: actions/upload-artifact@v4
         with:

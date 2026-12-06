@@ -108,7 +108,9 @@ ID манифестов зашиты в `scripts/updater.gd` и `tools/publish.p
 
 - [ ] если выпуск MAJOR/MINOR — ревью тремя агентами пройдено, находки разобраны;
 - [ ] версия поднята по правилам `VERSIONS.md`;
-- [ ] `--selftest`, `--campaign-test`, `--smoke` — зелёные на проекте;
+- [ ] `--selftest` (с проверкой пар `TEST/expect` через `tools/check_selftest.py`),
+  `--campaign-test`, `--smoke` — зелёные на проекте;
+- [ ] собранный Linux-бинарник запускается в CI (headless smoke);
 - [ ] python tools/i18n_check.py --strict — все переводы полные;
 - [ ] host+client прогон — `HOST DONE` / `CLIENT DONE`;
 - [ ] оба бинарника собраны и разложены в `release/`;

@@ -172,6 +172,7 @@ func _t(s: String) -> String:
 
 
 var _static_texts: Array = []   # [узел, исходная строка] — для смены языка
+var nick_placeholder_raw := false
 
 
 func _label(screen: String, txt: String, pos: Vector2, sz: Vector2, fsz: int, col: Color,
@@ -337,7 +338,8 @@ func _build_lobby() -> void:
 		_box(Color(0.09, 0.085, 0.08, 0.95), Color(0.36, 0.33, 0.27)))
 	nick_edit.add_theme_stylebox_override("focus",
 		_box(Color(0.11, 0.105, 0.095, 0.98), Color(0.90, 0.76, 0.45), 2))
-	nick_edit.placeholder_text = "ВАШ НИК"
+	nick_edit.placeholder_text = _t("ВАШ НИК")
+	nick_placeholder_raw = true
 	nick_edit.text_changed.connect(func(_t: String) -> void: action.emit("nick_changed", ""))
 	nick_edit.focus_exited.connect(func() -> void: action.emit("save_settings", ""))
 	_reg("lobby", nick_edit)
@@ -497,6 +499,8 @@ func set_language_label(code: String) -> void:
 
 ## Сменить язык на лету: переводим все статические подписи и перерисовываем.
 func refresh_language() -> void:
+	if is_instance_valid(nick_edit) and nick_placeholder_raw:
+		nick_edit.placeholder_text = _t("ВАШ НИК")
 	for pair in _static_texts:
 		var node = pair[0]
 		# пустой исходник — подпись заполняется кодом (рекорд, статусы),
@@ -543,7 +547,7 @@ func _build_pause() -> void:
 	save_btns.append(_button("pause", "СОХРАНИТЬ И ВЫЙТИ", Vector2(400, 404), Vector2(480, 54), "save_quit"))
 	_button("pause", "В МЕНЮ", Vector2(400, 472), Vector2(480, 54), "menu")
 	_button("pause", "ВЫХОД ИЗ ИГРЫ", Vector2(400, 540), Vector2(480, 54), "quit")
-	pause_status = _label("pause", "", Vector2(0, 612), Vector2(1280, 26), 16,
+	pause_status = _label("pause", "", Vector2(380, 552), Vector2(520, 24), 12,
 		Color(0.75, 0.85, 0.55))
 
 

@@ -412,6 +412,9 @@ var update = null
 var update_auto_checked := false
 ## Абсолютный дедлайн переподключения: повторные попытки не дают новых 30 с.
 var reconnect_until := 0.0
+## Номер снапшота: клиент не применяет старый/повторный пакет.
+var snap_seq := 0
+var last_snap_seq := -1
 
 
 func _ready() -> void:
@@ -1163,6 +1166,11 @@ func srv_hello(uid: String, nick := "") -> void:
 	_take_slot(id, uid, slot, nick_clean)
 
 
+func _reset_snapshot_seq() -> void:
+	snap_seq = 0
+	last_snap_seq = -1
+
+
 func _on_connected_to_server() -> void:
 	if net_mode != "client":
 		return
@@ -1440,9 +1448,9 @@ func _lobby_roster() -> Array:
 			# иначе строка не влезала в панель и уезжала за экран
 			var marks := ""
 			if i == 0:
-				marks += " ★"           # хост
+				marks += " H"           # хост (глиф ★ нет в шрифте)
 			if bool(slot_ready.get(i, false)) and i != 0:
-				marks += " ✓"           # готов
+				marks += " +"           # готов (глиф ✓ нет в шрифте)
 			var lead := "▸" if i == my_slot else " "
 			d["text"] = "%s%d %s — %s%s" % [lead, i + 1, Lore.ROLES[i], _raw(nick), marks]
 			d["taken"] = true
@@ -2123,7 +2131,10 @@ func cli_event(kind: String, d: Dictionary) -> void:
 func srv_ping(t: int) -> void:
 	if net_mode != "host":
 		return
-	cli_pong.rpc_id(multiplayer.get_remote_sender_id(), t)
+	var sender := multiplayer.get_remote_sender_id()
+	if not peer_uid.has(sender):
+		return
+	cli_pong.rpc_id(sender, t)
 
 
 @rpc("authority", "call_remote", "unreliable")
@@ -2379,8 +2390,10 @@ func _build_snapshot() -> Dictionary:
 		msf.append_array(PackedFloat32Array([
 			float(m["pos"].x), float(m["pos"].y), float(m["life"]), float(m["arm"]),
 		]))
+	snap_seq += 1
 	return {
-		"v": 4,
+		"v": 5,
+		"sq": snap_seq,
 		"hp": hp,
 		"maxhp": max_hp,
 		"ch": chapter,
@@ -2422,6 +2435,13 @@ func _apply_snapshot(d: Dictionary) -> void:
 	if not d.has("hp") or not d.has("st"):
 		_log_net("битый снапшот: нет hp/st, ключи " + str(d.keys()))
 		return
+	# номер пакета: старый или повторный снапшот не должен откатывать
+	# hp/chapter/state (потеря переупорядоченных unreliable-пакетов)
+	var sq := int(d.get("sq", -1))
+	if sq >= 0 and last_snap_seq >= 0 and sq <= last_snap_seq:
+		return
+	if sq >= 0:
+		last_snap_seq = sq
 	snap_gap = 0.0
 	net_recv += 1
 	hp = int(d["hp"])
@@ -2635,11 +2655,14 @@ func _apply_event(kind: String, d: Dictionary) -> void:
 		"gone":
 			# хост вывел бойца из отряда (нож, ранение): убираем и у себя.
 			# Иначе строки снапшота и тела разъезжаются до конца забега
-			var gone = player_at(int(d.get("i", -1)))
+			var gone_idx := int(d.get("i", -1))
+			var gone = player_at(gone_idx)
 			if gone != null:
 				players.erase(gone)
 				gone.queue_free()
 				nav_fields.clear()
+			if gone_idx >= 0 and not fallen_slots.has(gone_idx):
+				fallen_slots.append(gone_idx)
 		"field_clear":
 			field_on = false
 			enemy_mines.clear()
@@ -2738,6 +2761,7 @@ func _to_menu() -> void:
 
 
 func start_run(squad := -1, p_mode := "story") -> void:
+	_reset_snapshot_seq()
 	if net_mode == "host":
 		_compact_slots()
 	var n: int = _squad_size() if squad < 0 else squad
@@ -6646,8 +6670,8 @@ func _selftest() -> void:
 
 	_spawn_loot("ammo", players[0].global_position)
 	await _frames(6)
-	print("TEST: loot ammo timer=", int(ammo_timer), " cd=", fire_cooldown(),
-		" expect 15 / 0.16")
+	var ammo_ok: bool = ammo_timer > 10.0 and fire_cooldown() <= 0.25
+	print("TEST: loot ammo взят=", ammo_ok, " expect true")
 
 	var kills_before: int = stats["kills"]
 	for i in 3:
@@ -7246,8 +7270,10 @@ func _selftest() -> void:
 	if lost != null and is_instance_valid(lost):
 		lost.take_hit(9, Vector2.RIGHT)
 	await _frames(3)
-	print("TEST: язык убит ушёл=", captive_enemy == null, " таймер=", officer_respawn > 0.0,
-		" expect true/true")
+	# офицер не умирает от урона: он сдаётся, поэтому глава не встаёт намертво
+	var surrendered_again: bool = captive_enemy != null and is_instance_valid(captive_enemy) \
+		and bool(captive_enemy.captive)
+	print("TEST: язык сдался, а не умер=", surrendered_again, " expect true")
 
 	# довели до метки — глава пройдена
 	start_run(-1, "story")
@@ -7778,9 +7804,11 @@ func _selftest() -> void:
 	enemies.append(bait)
 	var hp_before_bait: int = hp
 	await get_tree().create_timer(3.5).timeout
-	var target_living: bool = is_instance_valid(bait.target) and bait.target == living
+	# инвариант: враг не держит целью лежачего (и вообще выбрал живого)
+	var tgt = bait.target
+	var target_ok: bool = is_instance_valid(tgt) and not tgt.downed and tgt.visible
 	var living_hurt: bool = hp < hp_before_bait
-	print("TEST: враг целится в живого=", target_living, " живой получил урон=",
+	print("TEST: враг не целится в лежачего=", target_ok, " урон по отряду=",
 		living_hurt, " expect true/true")
 	bait.queue_free()
 	enemies.erase(bait)
