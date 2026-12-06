@@ -71,8 +71,37 @@ for path in sorted((GAME / "scripts").glob("*.gd")):
             continue
         found.setdefault(value, []).append(path.name)
 
-skip_exact = {"враг", "стены"}
-out = {k: sorted(set(v)) for k, v in sorted(found.items()) if k not in skip_exact}
+skip_exact = {
+    "враг", "стены",
+    # отладочные и тестовые строки: extractor ловит их как литералы в print(),
+    # но переводить их не нужно — иначе i18n_check вечно красный
+    "▸1 СЕРЖАНТ — ВЫШКА★", "YOUШКА", "ВЫШКА",
+    "ДОСТУПНА ВЕРСИЯ 1.3.0 · заметка",
+    "UITheme: шрифты не импортированы, fallback",
+}
+DEBUG_MARKS = ("TEST:", "TEST ", "был down", "записей", "старт с начала",
+               "старых врагов", "урон_тела", "слой лежа", "шаблон версии",
+               "заметка")
+
+
+def is_debug_key(value: str) -> bool:
+    if value in skip_exact:
+        return True
+    if any(m in value for m in DEBUG_MARKS):
+        return True
+    if "TEST" in value.upper():
+        return True
+    # отладочные склейки вида "state=1", "hp=": равно без пробелов вокруг.
+    # Настоящий UI с равенством пишется через " = " (ВЫХОД = ВЫЙТИ...).
+    if "=" in value and " = " not in value:
+        return True
+    stripped = value.strip()
+    if stripped.endswith("=") or stripped.startswith(("HOST", "CLIENT", "PARSE", "UPDATE")):
+        return True
+    return False
+
+
+out = {k: sorted(set(v)) for k, v in sorted(found.items()) if not is_debug_key(k)}
 OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
 print("строк:", len(out), "| файл:", OUT)
 print("символов:", sum(len(k) for k in out))

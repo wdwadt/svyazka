@@ -62,12 +62,15 @@ release/
 
 ```bash
 # 1. Поднять версию в project.godot (и VERSIONS.md/ROADMAP/README/КАК_ИГРАТЬ).
-# 2. Собрать оба бинарника в build/ и разложить в release/.
+# 2. Собрать release/: python tools/build_release.py
+#    (экспорт обоих бинарников, раскладка доков и release/version.txt).
 # 3. Пересобрать страницу.
 python tools/make_page.py
 python tools/make_page.py --out release/svyazka_linux/страница.html
 # 4. Выпустить: два zip → Drive, манифест → Google Docs.
 python tools/publish.py --notes "что нового"
+# publish.py сверяет release/version.txt и FileVersion exe с версией проекта
+# и отказывается публиковать манифест на старых бинарниках (--force для обхода).
 ```
 
 `publish.py` умеет:

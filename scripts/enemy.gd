@@ -199,6 +199,9 @@ func _physics_process(delta: float) -> void:
 		p = _pick_target()
 		target = p
 	if p == null:
+		# без живой цели не замираем в позе удара: доигрываем/сбрасываем
+		# автоматы, иначе после подъёма прилетает удар без замаха
+		_idle_tick(delta)
 		velocity = Vector2.ZERO
 		queue_redraw()
 		return
@@ -371,7 +374,10 @@ func _pick_target():
 	for pl in squad.players:
 		if not is_instance_valid(pl):
 			continue
-		if pl.downed or not pl.visible:
+		if pl.downed or not pl.visible or pl.is_queued_for_deletion():
+			continue
+		# бесхозный боец (гость отвалился, слот в grace) — не цель
+		if squad.has_method("_fighter_active") and not squad._fighter_active(pl):
 			continue
 		var dd: float = global_position.distance_to(pl.global_position)
 		var crowd: int = int(squad.threat.get(pl.index, 0))
@@ -598,7 +604,9 @@ func _do_slam() -> void:
 	squad.shake = maxf(squad.shake, 13.0)
 	var hit := false
 	for pl in squad.players:
-		if is_instance_valid(pl) and pl.global_position.distance_to(global_position) < SLAM_RADIUS:
+		if not is_instance_valid(pl) or pl.downed:
+			continue
+		if pl.global_position.distance_to(global_position) < SLAM_RADIUS:
 			hit = true
 			pl.hurt_flash = 1.0
 			if pl.invuln <= 0.0:
@@ -714,8 +722,11 @@ func _begin_attack() -> void:
 		atk_kind = "mortar"
 		if squad != null:
 			for pl in squad.players:
-				if is_instance_valid(pl):
-					squad.add_strike(pl.global_position, ATK_TELEGRAPH * 0.9, 72.0)
+				if not is_instance_valid(pl) or pl.downed:
+					continue
+				if squad.has_method("_fighter_active") and not squad._fighter_active(pl):
+					continue
+				squad.add_strike(pl.global_position, ATK_TELEGRAPH * 0.9, 72.0)
 	else:
 		atk_kind = "volley"
 		safe_half = 0.35
@@ -830,6 +841,151 @@ func _begin_pull() -> void:
 	squad.add_pull(global_position, 260.0, 1.6, 120.0)
 
 
+## Целей нет (последний боец упал): тикаем таймеры и сбрасываем позы атак,
+## чтобы враги не застывали в замахе и не били сразу после подъёма.
+func _idle_tick(delta: float) -> void:
+	fire_cd = maxf(0.0, fire_cd - delta)
+	slam_cd = maxf(0.0, slam_cd - delta)
+	rush_cd = maxf(0.0, rush_cd - delta)
+	retarget_t = minf(retarget_t, 0.35)
+	if slam_state != "idle":
+		slam_state = "idle"
+		slam_t = 0.0
+	if rush_state != "idle":
+		rush_state = "idle"
+		rush_t = 0.0
+	if dash_state != "idle":
+		dash_state = "idle"
+		dash_t = 0.0
+	if atk_state != "idle":
+		atk_state = "idle"
+		atk_timer = randf_range(1.0, 2.0)
+	if kind == "climber" and climb_state == "climb":
+		climb_state = "idle"
+		climb_t = 0.0
+		collision_mask = 1
+
+
+## Силуэт врага сверху. Локальные координаты: +X — направление взгляда.
+## Тип читается без цвета: шип, капюшон, длинный ствол, кувалда, крюк, когти.
+func _draw_figure(kind: String, body: Color, eye: Color, gun_len: float) -> void:
+	var s: float = radius / 14.0
+	var dark: Color = body.darkened(0.38)
+	var light: Color = body.lightened(0.22)
+	var helm: Color = body.lightened(0.08)
+	var helm_l: Color = body.lightened(0.42)
+	var steel := Color(0.10, 0.10, 0.12)
+	# ноги
+	draw_circle(Vector2(-16.0, -6.0) * s, 3.6 * s, dark)
+	draw_circle(Vector2(-16.0, 6.0) * s, 3.6 * s, dark)
+	# корпус
+	draw_rect(Rect2(Vector2(-20.0, -12.0) * s, Vector2(26.0, 24.0) * s), body)
+	draw_circle(Vector2(-20.0, 0.0) * s, 12.0 * s, body)
+	draw_circle(Vector2(6.0, 0.0) * s, 12.0 * s, body)
+	draw_arc(Vector2.ZERO, 14.6 * s, PI * 1.03, PI * 1.52, 12, light, 2.0)
+	# плечи
+	draw_circle(Vector2(-2.0, -13.0) * s, 6.0 * s, body)
+	draw_circle(Vector2(-2.0, 13.0) * s, 6.0 * s, body)
+	# каска / голова
+	draw_circle(Vector2(9.0, 0.0) * s, 10.0 * s, helm)
+	draw_arc(Vector2(9.0, 0.0) * s, 9.2 * s, PI * 1.03, PI * 1.86, 12, helm_l, 2.0)
+	draw_line(Vector2(-1.0, -8.6) * s, Vector2(-1.0, 8.6) * s, dark, 1.4)
+
+	match kind:
+		"walker":
+			draw_line(Vector2(9.0, -7.0) * s, Vector2(9.0, -16.0) * s, steel, 2.4)
+			draw_line(Vector2(9.0, -14.0) * s, Vector2(9.0, -18.5) * s, light, 1.3)
+			draw_line(Vector2(6.0, 9.0) * s, Vector2(6.0 + gun_len, 9.0) * s, steel, 3.2)
+			draw_rect(Rect2(Vector2(6.0 + gun_len - 8.0, 7.0) * s, Vector2(9.0, 4.0) * s),
+				Color(0.15, 0.15, 0.17))
+		"runner":
+			draw_line(Vector2(2.0, -10.0) * s, Vector2(15.0, -4.0) * s, steel, 2.4)
+			draw_line(Vector2(8.0, 8.0) * s, Vector2(8.0 + gun_len + 12.0, 9.5) * s,
+				Color(0.62, 0.62, 0.58), 2.0)
+		"shooter":
+			draw_rect(Rect2(Vector2(10.0, -3.0) * s, Vector2(8.0, 3.0) * s), eye)
+			draw_line(Vector2(4.0, 9.0) * s, Vector2(4.0 + gun_len, 9.0) * s, steel, 3.4)
+			draw_line(Vector2(4.0 + gun_len - 10.0, 9.0) * s,
+				Vector2(4.0 + gun_len - 10.0, 17.0) * s, Color(0.30, 0.30, 0.34), 1.5)
+		"brute":
+			# каска-тарелка, наглазники, кувалда
+			draw_rect(Rect2(Vector2(1.0, -13.0) * s, Vector2(18.0, 26.0) * s), helm)
+			draw_circle(Vector2(1.0, -13.0) * s, 4.5 * s, helm)
+			draw_circle(Vector2(1.0, 13.0) * s, 4.5 * s, helm)
+			draw_line(Vector2(8.0, -6.0) * s, Vector2(17.0, -6.0) * s, eye, 3.0)
+			draw_line(Vector2(8.0, 6.0) * s, Vector2(17.0, 6.0) * s, eye, 3.0)
+			draw_line(Vector2(-6.0, 9.0) * s, Vector2(-16.0, 24.0) * s, Color(0.32, 0.22, 0.14), 5.0)
+			draw_rect(Rect2(Vector2(-20.0, 20.0) * s, Vector2(10.0, 9.0) * s),
+				Color(0.16, 0.16, 0.18))
+		"diver":
+			draw_arc(Vector2(9.0, 0.0) * s, 11.0 * s, PI * 1.05, PI * 1.95, 12,
+				Color(0.10, 0.10, 0.11), 4.0)
+			draw_line(Vector2(6.0, 9.0) * s, Vector2(6.0 + gun_len + 8.0, 9.0) * s,
+				Color(0.58, 0.58, 0.55), 2.2)
+			draw_arc(Vector2(6.0 + gun_len + 10.0, 9.0) * s, 5.0 * s, 0.0, PI, 10, Color(0.58, 0.58, 0.55), 2.0)
+			draw_circle(Vector2(14.0, 2.0) * s, 1.8 * s, eye)
+		"climber":
+			for k in [-1.0, 1.0]:
+				draw_line(Vector2(4.0, k * 4.0) * s, Vector2(4.0 + gun_len + 10.0, k * 12.0) * s,
+					Color(0.60, 0.60, 0.58), 2.0)
+				for j in [-2.0, 2.0]:
+					draw_line(Vector2(4.0 + gun_len + 10.0, k * 12.0) * s,
+						Vector2(4.0 + gun_len + 8.0 + j, k * 12.0 + 5.0) * s,
+						Color(0.60, 0.60, 0.58), 1.8)
+			draw_circle(Vector2(14.0, 0.0) * s, 1.8 * s, eye)
+		"officer":
+			# фуражка, погоны, белые перчатки и сабля
+			draw_colored_polygon(PackedVector2Array([Vector2(6.0, -10.0) * s, Vector2(20.0, -6.0) * s,
+				Vector2(20.0, 6.0) * s, Vector2(6.0, 10.0) * s]), Color(0.34, 0.30, 0.22))
+			draw_line(Vector2(8.0, -6.0) * s, Vector2(20.0, 0.0) * s, Color(0.78, 0.64, 0.34), 2.4)
+			draw_line(Vector2(20.0, -4.0) * s, Vector2(25.0, 0.0) * s, steel, 2.2)
+			draw_circle(Vector2(-6.0, -15.0) * s, 2.6 * s, Color(0.91, 0.89, 0.83))
+			draw_circle(Vector2(-6.0, 15.0) * s, 2.6 * s, Color(0.91, 0.89, 0.83))
+			draw_line(Vector2(2.0, 12.0) * s, Vector2(20.0 + gun_len * 0.4, 18.0) * s,
+				Color(0.82, 0.82, 0.78), 1.8)
+		"mortar":
+			# плита-каска, труба за спиной, мины на поясе
+			draw_rect(Rect2(Vector2(1.0, -15.0) * s, Vector2(16.0, 30.0) * s), helm)
+			draw_circle(Vector2(1.0, -15.0) * s, 5.0 * s, helm)
+			draw_circle(Vector2(1.0, 15.0) * s, 5.0 * s, helm)
+			draw_line(Vector2(-8.0, -6.0) * s, Vector2(-24.0, -22.0) * s, Color(0.16, 0.16, 0.16), 6.0)
+			draw_circle(Vector2(-24.0, -22.0) * s, 3.2 * s, Color(0.13, 0.13, 0.13))
+			draw_rect(Rect2(Vector2(-18.0, 12.0) * s, Vector2(7.0, 7.0) * s), Color(0.42, 0.39, 0.28))
+			draw_rect(Rect2(Vector2(-9.0, 12.0) * s, Vector2(7.0, 7.0) * s), Color(0.42, 0.39, 0.28))
+		"boss":
+			# противогаз, шинель, молот
+			draw_colored_polygon(PackedVector2Array([Vector2(-24.0, 6.0) * s, Vector2(-16.0, -18.0) * s,
+				Vector2(8.0, -20.0) * s, Vector2(18.0, -8.0) * s, Vector2(18.0, 8.0) * s,
+				Vector2(6.0, 20.0) * s, Vector2(-18.0, 18.0) * s]), body)
+			draw_circle(Vector2(-10.0, -15.0) * s, 6.5 * s, body)
+			draw_circle(Vector2(-10.0, 15.0) * s, 6.5 * s, body)
+			draw_circle(Vector2(12.0, 0.0) * s, 10.0 * s, Color(0.12, 0.12, 0.13))
+			draw_circle(Vector2(16.0, -5.0) * s, 3.4 * s, Color(0.05, 0.05, 0.06))
+			draw_circle(Vector2(16.0, 5.0) * s, 3.4 * s, Color(0.05, 0.05, 0.06))
+			draw_arc(Vector2(16.0, -5.0) * s, 3.4 * s, 0.0, TAU, 12, eye, 1.6)
+			draw_arc(Vector2(16.0, 5.0) * s, 3.4 * s, 0.0, TAU, 12, eye, 1.6)
+			draw_circle(Vector2(20.0, 0.0) * s, 3.0 * s, gray(0.28))
+			draw_line(Vector2(-10.0, 12.0) * s, Vector2(-22.0, 26.0) * s, Color(0.30, 0.20, 0.13), 6.0)
+			draw_rect(Rect2(Vector2(-28.0, 22.0) * s, Vector2(12.0, 10.0) * s), Color(0.13, 0.13, 0.15))
+		"boss_ray":
+			# багровая фигура с копьём и антенной
+			draw_colored_polygon(PackedVector2Array([Vector2(-22.0, 5.0) * s, Vector2(-14.0, -16.0) * s,
+				Vector2(6.0, -18.0) * s, Vector2(16.0, -7.0) * s, Vector2(16.0, 7.0) * s,
+				Vector2(4.0, 18.0) * s, Vector2(-16.0, 16.0) * s]), body)
+			draw_circle(Vector2(-8.0, -14.0) * s, 6.0 * s, body)
+			draw_circle(Vector2(-8.0, 14.0) * s, 6.0 * s, body)
+			draw_circle(Vector2(11.0, 0.0) * s, 9.0 * s, Color(0.14, 0.06, 0.06))
+			draw_arc(Vector2(11.0, 0.0) * s, 8.2 * s, PI * 1.02, PI * 1.86, 12, body.lightened(0.35), 2.2)
+			draw_circle(Vector2(15.0, 0.0) * s, 3.6 * s, eye)
+			draw_line(Vector2(16.0, 0.0) * s, Vector2(16.0 + gun_len + 26.0, 0.0) * s,
+				Color(0.52, 0.14, 0.13), 4.0)
+			draw_circle(Vector2(16.0 + gun_len + 26.0, 0.0) * s, 4.5 * s, eye)
+			draw_line(Vector2(6.0, -16.0) * s, Vector2(4.0, -26.0) * s, body.lightened(0.4), 2.0)
+
+func gray(v: float) -> Color:
+	return Color(v, v, v)
+
+
 func _draw() -> void:
 	if spawn_t > 0.0 and not ghost:
 		var k: float = clampf(1.0 - spawn_t / SPAWN_TIME, 0.0, 1.0)
@@ -925,10 +1081,10 @@ func _draw() -> void:
 				draw_line(Vector2.from_angle(a2) * (radius + 4.0),
 					Vector2.from_angle(a2) * (radius + 18.0 + 12.0 * k2),
 					Color(0.98, 0.88, 0.35, 0.45 + 0.45 * k2), 3.0)
-		draw_circle(Vector2.ZERO, radius + 4.0, Color(0.95, 0.25, 0.2, 0.18))
-		draw_circle(Vector2.ZERO, radius, body)
-		draw_circle(Vector2.ZERO, radius * 0.52, Color(0.85, 0.20, 0.18))
-		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 24, Color(0.15, 0.05, 0.05), 2.0)
+		var core_ang: float = look.angle() if look.length() > 0.05 else PI * 0.5
+		draw_set_transform(Vector2(0.0, bob), core_ang)
+		_draw_figure("boss_ray", body, eye, 0.0)
+		draw_set_transform(Vector2.ZERO)
 		if flash > 0.0:
 			draw_circle(Vector2.ZERO, radius + 3.0, Color(1.0, 1.0, 1.0, 0.4 * flash))
 		return
@@ -960,48 +1116,27 @@ func _draw() -> void:
 				draw_arc(Vector2.ZERO, radius + 22.0, 0.0, TAU, 26,
 					Color(1.0, 0.70, 0.30, 0.30 + 0.45 * k), 2.0)
 
-	# тень
-	draw_set_transform(Vector2(0.0, radius * 0.7), 0.0, Vector2(1.0, 0.42))
-	draw_circle(Vector2.ZERO, radius, Color(0.0, 0.0, 0.0, 0.4))
-	draw_set_transform(Vector2.ZERO)
-
 	var cy: float = bob + crouch
 	if kind == "brute" and slam_state == "wind":
 		cy += 3.0
-	# верхолаз лезет: тело поднимается над мешками, видно руки и верёвку.
-	# Позу включаем только когда он реально в мешках, иначе анимация играет
-	# на чистом поле (так и было: поднимался за полсекунды до стены)
 	if kind == "climber" and climb_state == "climb" and climb_entered:
 		cy -= 22.0 + sin(t * 20.0) * 2.5
+	# тень
+	var sh: float = radius if kind != "brute" and kind != "boss" and kind != "boss_ray" else radius * 1.3
+	draw_set_transform(Vector2(0.0, radius * 0.75), 0.0, Vector2(1.0, 0.42))
+	draw_circle(Vector2.ZERO, sh, Color(0.0, 0.0, 0.0, 0.42))
+	draw_set_transform(Vector2.ZERO)
+	if kind == "climber" and climb_state == "climb" and climb_entered:
 		draw_line(Vector2.ZERO, Vector2(0.0, -radius - 34.0), Color(0.62, 0.60, 0.52, 0.6), 1.5)
 		for sgn in [-1.0, 1.0]:
-			draw_circle(Vector2(sgn * radius * 0.8, cy - radius * 0.9), 2.8, Color(0.72, 0.86, 0.90, 0.9))
-	# шинель
-	draw_circle(Vector2(0.0, cy), radius, body)
-	draw_arc(Vector2(0.0, cy), radius, 0.0, TAU, 20, Color(0.34, 0.31, 0.28, 0.35), 1.5)
-	draw_arc(Vector2(0.0, cy), radius - 1.0, PI * 1.15, PI * 1.85, 12, Color(0.52, 0.57, 0.64, 0.30), 2.0)
-	if kind == "brute":
-		# плечи
-		draw_circle(Vector2(-radius * 0.75, cy + 2.0), radius * 0.42, body.lightened(0.09))
-		draw_circle(Vector2(radius * 0.75, cy + 2.0), radius * 0.42, body.lightened(0.09))
-	# голова в капюшоне
-	draw_circle(Vector2(0.0, cy - radius * 0.72), radius * 0.5, Color(0.105, 0.10, 0.105))
-	draw_arc(Vector2(0.0, cy - radius * 0.78), radius * 0.6, PI * 1.02, TAU - 0.06, 14,
-		Color(0.19, 0.18, 0.19), 3.0)
-	# глаза
-	draw_circle(Vector2(-radius * 0.18, cy - radius * 0.78) + look * 2.0, 1.4, eye)
-	draw_circle(Vector2(radius * 0.18, cy - radius * 0.78) + look * 2.0, 1.4, eye)
-	if kind == "shooter":
-		draw_line(Vector2(-radius * 0.5, cy - radius * 0.95), Vector2(radius * 0.5, cy - radius * 0.95),
-			Color(0.95, 0.78, 0.38, 0.35), 2.0)
-	if kind == "officer":
-		# фуражка и погоны: этот нужен живым, его видно по светлой шинели
-		draw_line(Vector2(-radius * 0.72, cy - radius * 0.98),
-			Vector2(radius * 0.72, cy - radius * 0.98), Color(0.92, 0.84, 0.52, 0.85), 3.0)
-		draw_circle(Vector2(0.0, cy - radius * 1.22), 3.0, Color(0.92, 0.84, 0.52, 0.9))
-		for sgn in [-1.0, 1.0]:
-			draw_line(Vector2(sgn * radius * 0.55, cy - radius * 0.28),
-				Vector2(sgn * radius * 0.86, cy - radius * 0.28), Color(0.90, 0.80, 0.42, 0.8), 2.0)
+			draw_circle(Vector2(sgn * radius * 0.8, cy - radius * 0.9), 2.8,
+				Color(0.72, 0.86, 0.90, 0.9))
+	# силуэт: поворот по направлению на цель
+	var ang: float = look.angle() if look.length() > 0.05 else PI * 0.5
+	draw_set_transform(Vector2(0.0, cy), ang)
+	_draw_figure(kind, body, eye, gun)
+	draw_set_transform(Vector2.ZERO)
+
 	if captive:
 		# руки за спиной и белая тряпка: сразу видно, что его ведут, а не он воюет
 		var sway: float = sin(t * 13.0) * 1.2
@@ -1010,23 +1145,16 @@ func _draw() -> void:
 		draw_line(Vector2(radius * 0.3, cy + 2.0), Vector2(radius * 0.1, cy + 8.0 + sway),
 			Color(0.36, 0.33, 0.30, 0.9), 2.0)
 		draw_rect(Rect2(-3.0, cy - radius * 1.5, 6.0, 5.0), Color(0.92, 0.90, 0.84, 0.9))
-	if gun > 0.0:
-		draw_line(Vector2(0.0, cy), look * gun + Vector2(0.0, cy), Color(0.18, 0.18, 0.20), 2.5)
-	if kind == "runner":
-		draw_line(Vector2(-10.0, cy + 8.0), Vector2(10.0, cy + 8.0), Color(0.55, 0.22, 0.18, 0.85), 2.0)
+	if kind == "runner" and rush_state == "wind":
+		draw_line(Vector2.ZERO, look * 46.0, Color(0.95, 0.45, 0.35, 0.55), 2.0)
+		draw_arc(Vector2.ZERO, radius + 7.0, 0.0, TAU, 18, Color(0.95, 0.55, 0.40, 0.6), 2.0)
 	if kind == "mortar":
-		# ствол-труба за спиной и дуга навеса: видно, кто это
-		draw_line(Vector2(-radius * 0.2, cy - radius * 0.1), Vector2(-radius * 1.4, cy - radius * 1.4),
-			Color(0.28, 0.30, 0.28, 0.95), 4.0)
-		draw_circle(Vector2(-radius * 1.45, cy - radius * 1.45), 3.4, Color(0.22, 0.24, 0.22, 0.95))
 		draw_arc(Vector2(0.0, cy - radius * 0.4), radius * 1.35, PI * 1.15, PI * 1.7, 14,
 			Color(0.95, 0.55, 0.30, 0.20 + 0.22 * (0.5 + 0.5 * sin(t * 4.0))), 2.0)
-	if kind == "diver":
-		draw_arc(Vector2(0.0, cy), radius + 3.0, PI * 1.1, PI * 1.9, 12, Color(0.6, 0.9, 0.8, 0.35), 2.0)
 	if dash_state == "wind" and kind == "diver":
 		draw_arc(Vector2.ZERO, radius + 8.0, 0.0, TAU, 20, Color(0.75, 0.95, 0.85, 0.6), 2.0)
 	if muzzle > 0.0 and kind == "shooter":
-		draw_circle(look * (radius + 10.0), 5.0, Color(1.0, 0.85, 0.5, 0.9))
+		draw_circle(look * (radius + 12.0), 5.0, Color(1.0, 0.85, 0.5, 0.9))
 	# неуязвимый рывок: яркое кольцо, чтобы было видно, почему пули не берут
 	if invuln_t > 0.0:
 		draw_arc(Vector2.ZERO, radius + 5.0, 0.0, TAU, 22, Color(0.80, 0.95, 1.0, 0.7), 2.5)

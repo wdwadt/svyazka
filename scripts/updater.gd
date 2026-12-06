@@ -450,6 +450,7 @@ func _write_apply_cfg() -> void:
 	cf.set_value("apply", "source", _new_exe_path)
 	cf.set_value("apply", "version", latest)
 	cf.set_value("apply", "dir", _dir)
+	cf.set_value("apply", "manual", manual_dir)
 	cf.save(_dir.path_join(APPLY_CFG))
 
 
@@ -457,6 +458,11 @@ func _write_apply_cfg() -> void:
 
 ## Запускает новый бинарник, который сам заменит старый. Возвращает true, если ушло.
 func restart_to_apply() -> bool:
+	if manual_dir:
+		# папка игры только для чтения: копирование всё равно не пройдёт
+		OS.shell_open(_dir)
+		_set_state("ready", "РУЧНАЯ ЗАМЕНА · ПАПКА " + _dir)
+		return false
 	if not FileAccess.file_exists(_new_exe_path):
 		_fail("НОВЫЙ БИНАРНИК ПРОПАЛ")
 		return false
@@ -485,14 +491,24 @@ static func apply_pending() -> bool:
 		var target := String(cf.get_value("apply", "target", ""))
 		var source := String(cf.get_value("apply", "source", ""))
 		var version := String(cf.get_value("apply", "version", ""))
+		var manual := bool(cf.get_value("apply", "manual", false))
 		if source == "" or not FileAccess.file_exists(source):
 			DirAccess.remove_absolute(cfg_path)
+			continue
+		# ручная замена: сами ничего не трогаем, игра запускается как обычно
+		if manual:
 			continue
 		_log("apply: exe=%s source=%s" % [OS.get_executable_path(), source])
 		if not _same_path(source, OS.get_executable_path()):
 			continue  # запущен обычный экзешник, обновление ждёт перезапуска
-		_replace_and_relaunch(source, target, base, cfg_path, version)
-		return true
+		if _replace_and_relaunch(source, target, base, cfg_path, version):
+			return true
+		# подмена не удалась: cfg и новый бинарник убираем, игру не закрываем
+		_log("apply: подмена не удалась, остаёмся на старой версии")
+		DirAccess.remove_absolute(cfg_path)
+		if FileAccess.file_exists(source) and not _same_path(source, OS.get_executable_path()):
+			DirAccess.remove_absolute(source)
+		return false
 	return false
 
 
@@ -514,7 +530,7 @@ static func _same_path(a: String, b: String) -> bool:
 
 
 static func _replace_and_relaunch(source: String, target: String, dir: String, cfg_path: String,
-		version: String) -> void:
+		version: String) -> bool:
 	_log("apply: %s -> %s (версия %s)" % [source, target, version])
 	if target == "":
 		target = dir.get_base_dir().path_join(_default_bin_name())
@@ -535,20 +551,21 @@ static func _replace_and_relaunch(source: String, target: String, dir: String, c
 			ok = true
 	if ok:
 		make_executable(target)
-		# cfg убираем только при успехе: иначе повтор при следующем запуске
-		# уже невозможен, а старая версия осталась
 		DirAccess.remove_absolute(cfg_path)
-		# исходный новый бинарник больше не нужен: он скопирован на место
+		# исходный новый бинарник больше не нужен: он скопирован на место.
+		# Windows не даст удалить запущенный образ — тогда уберём при следующем
+		# старте в cleanup_after_apply().
 		if not _same_path(source, target) and FileAccess.file_exists(source):
 			DirAccess.remove_absolute(source)
 		OS.create_process(target, [])
 	OS.delay_msec(400)
+	return ok
 
 
 ## Чистка после успешной замены: убираем новый экзешник и старый zip.
 static func cleanup_after_apply(current_version: String) -> void:
-	var base := OS.get_executable_path().get_base_dir()
-	for d in [base, base.get_base_dir()]:
+	var me := OS.get_executable_path()
+	for d in _search_dirs():
 		var dir := String(d)
 		var cfg_path := dir.path_join(APPLY_CFG)
 		if FileAccess.file_exists(cfg_path):
@@ -556,15 +573,27 @@ static func cleanup_after_apply(current_version: String) -> void:
 			if cf.load(cfg_path) != OK:
 				continue
 			var version := String(cf.get_value("apply", "version", ""))
-			if vcmp(version, current_version) != 0:
-				continue  # ещё ждёт перезапуска, не трогаем
+			# ждёт перезапуска более новой версии — не трогаем
+			if version != "" and vcmp(version, current_version) > 0:
+				continue
 			DirAccess.remove_absolute(cfg_path)
+			_log("cleanup: убрал старый apply.cfg (%s)" % version)
 			var new_exe := String(cf.get_value("apply", "source", ""))
-			if new_exe != "" and not _same_path(new_exe, OS.get_executable_path()):
+			if new_exe != "" and not _same_path(new_exe, me) and FileAccess.file_exists(new_exe):
 				DirAccess.remove_absolute(new_exe)
 		var zip := dir.path_join(ZIP_NAME)
 		if FileAccess.file_exists(zip):
 			DirAccess.remove_absolute(zip)
+		# новый бинарник, оставшийся от прошлой замены (Windows не дал удалить
+		# запущенный образ) — убираем всё, что не текущий exe
+		var da := DirAccess.open(dir)
+		if da == null:
+			continue
+		for name in da.get_files():
+			var fn := String(name)
+			if fn.contains(".new.") and not _same_path(dir.path_join(fn), me):
+				DirAccess.remove_absolute(dir.path_join(fn))
+				_log("cleanup: убрал " + fn)
 
 
 ## Есть ли уже готовое (скачанное) обновление, ждущее перезапуска.
@@ -581,7 +610,8 @@ static func pending() -> Dictionary:
 			continue
 		if _same_path(source, OS.get_executable_path()):
 			continue
-		return {"version": String(cf.get_value("apply", "version", "")), "source": source}
+		return {"version": String(cf.get_value("apply", "version", "")), "source": source,
+			"manual": bool(cf.get_value("apply", "manual", false))}
 	return {}
 
 
@@ -595,10 +625,14 @@ func resume_pending() -> void:
 	latest = String(p.get("version", ""))
 	_new_exe_path = String(p.get("source", ""))
 	_dir = _new_exe_path.get_base_dir()
-	manual_dir = false
+	manual_dir = bool(p.get("manual", false))
 	_busy = false
-	_log("resume: ждёт перезапуска, версия %s" % latest)
-	_set_state("ready", "ОБНОВЛЕНИЕ УЖЕ СКАЧАНО · НУЖЕН ПЕРЕЗАПУСК")
+	if manual_dir:
+		_log("resume: версия %s скачана, нужна ручная замена" % latest)
+		_set_state("ready", "СКАЧАНО В ПОЛЬЗОВАТЕЛЬСКУЮ ПАПКУ · НУЖНА РУЧНАЯ ЗАМЕНА")
+	else:
+		_log("resume: ждёт перезапуска, версия %s" % latest)
+		_set_state("ready", "ОБНОВЛЕНИЕ УЖЕ СКАЧАНО · НУЖЕН ПЕРЕЗАПУСК")
 
 
 func _set_state(s: String, text: String) -> void:

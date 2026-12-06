@@ -27,6 +27,16 @@ MANUAL: dict[str, dict[str, str]] = {
     "ВЫ": {"en": "YOU", "es": "TÚ", "pt": "VOCÊ", "de": "DU", "fr": "VOUS"},
     "ЯЗЫК": {"en": "LANGUAGE", "es": "IDIOMA", "pt": "IDIOMA", "de": "SPRACHE",
              "fr": "LANGUE"},
+    # 1.4.0: новые строки HUD и сетевых статусов
+    "УМЕНИЯ": {"en": "ABILITIES", "es": "HABILIDADES", "pt": "HABILIDADES",
+               "de": "FÄHIGKEITEN", "fr": "CAPACITÉS"},
+    "ВЕРСИЯ": {"en": "VERSION", "es": "VERSIÓN", "pt": "VERSÃO",
+               "de": "VERSION", "fr": "VERSION"},
+    "ХОСТ ЗАКРЫЛ ИГРУ": {"en": "HOST CLOSED THE GAME",
+                         "es": "EL ANFITRIÓN CERRÓ LA PARTIDA",
+                         "pt": "O ANFITRIÃO FECHOU O JOGO",
+                         "de": "HOST HAT DAS SPIEL BEENDET",
+                         "fr": "L\'HÔTE A FERMÉ LA PARTIE"},
 }
 
 

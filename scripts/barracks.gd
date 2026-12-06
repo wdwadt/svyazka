@@ -1,5 +1,6 @@
 extends Node2D
 const L10N := preload("res://scripts/i18n.gd")
+const UITheme := preload("res://scripts/ui_theme.gd")
 ## Казарма: комната лобби, где отряд стоит до боя.
 ##
 ## Хост у левой стены крутит настройки, остальные видят только адрес и состав
@@ -146,7 +147,7 @@ func _draw_props() -> void:
 	# бляха на стене справа от окна
 	draw_rect(Rect2(726.0, 112.0, 46.0, 30.0), Color(0.42, 0.36, 0.24))
 	draw_rect(Rect2(726.0, 112.0, 46.0, 30.0), Color(0.60, 0.50, 0.30), false, 2.0)
-	draw_string(ThemeDB.fallback_font, Vector2(726.0, 132.0), "7", HORIZONTAL_ALIGNMENT_CENTER,
+	draw_string( UITheme.font(16) , Vector2(726.0, 132.0), "7", HORIZONTAL_ALIGNMENT_CENTER,
 		46.0, 16, Color(0.16, 0.13, 0.08))
 
 
@@ -233,11 +234,11 @@ func _draw_poster() -> void:
 	var r := Rect2(806.0, 108.0, 92.0, 64.0)
 	draw_rect(r, Color(0.60, 0.54, 0.40))
 	draw_rect(r, Color(0.29, 0.23, 0.15), false, 2.0)
-	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 19.0), L10N.T("СМЕНА"),
+	draw_string( UITheme.font(12) , Vector2(r.position.x, r.position.y + 19.0), L10N.T("СМЕНА"),
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color(0.24, 0.16, 0.10))
-	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 35.0), L10N.T("СЕМЬ"),
+	draw_string( UITheme.font(12) , Vector2(r.position.x, r.position.y + 35.0), L10N.T("СЕМЬ"),
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color(0.24, 0.16, 0.10))
-	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 51.0), L10N.T("ДНЕЙ"),
+	draw_string( UITheme.font(12) , Vector2(r.position.x, r.position.y + 51.0), L10N.T("ДНЕЙ"),
 		HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color(0.24, 0.16, 0.10))
 
 

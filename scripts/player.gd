@@ -43,7 +43,17 @@ var knock := Vector2.ZERO
 var walk := 0.0
 var input_enabled := false
 
-var downed := false       # лежит на нуле сердец, ждёт медика
+## Лежит на нуле сердец, ждёт медика. Сеттер сам убирает коллизию:
+## по лежачему не должны попадать пули и молоты, иначе враги «бьют труп».
+var downed := false:
+	set(value):
+		downed = value
+		if value:
+			knock = Vector2.ZERO
+			velocity = Vector2.ZERO
+		if is_inside_tree():
+			collision_layer = 0 if value else 2
+		queue_redraw()
 var pulse_t := 0.0        # красный пульс после подъёма
 var lantern: PointLight2D = null      # конус фонаря (ночь, глава 3)
 var lantern_glow: PointLight2D = null
@@ -78,15 +88,19 @@ func _physics_process(delta: float) -> void:
 	ff_guard = maxf(0.0, ff_guard - delta)
 	pulse_t = maxf(0.0, pulse_t - delta)
 
+	# на клиенте лежачая реплика всё равно едет по снапшотам (глава 4: тело тащат)
+	if ctl == "replica":
+		_tick_replica(delta)
+		if downed:
+			velocity = Vector2.ZERO
+			_fix_walls()
+		queue_redraw()
+		return
+
 	# лежачий не двигается и не стреляет: его дело — ждать медика
 	if downed:
 		velocity = velocity.lerp(Vector2.ZERO, clampf(delta * 8.0, 0.0, 1.0))
 		_fix_walls()
-		queue_redraw()
-		return
-
-	if ctl == "replica":
-		_tick_replica(delta)
 		queue_redraw()
 		return
 
@@ -201,31 +215,23 @@ func _draw() -> void:
 	# цветное кольцо у ног — чтобы своих было видно мгновенно
 	draw_arc(Vector2(0.0, 9.0), 19.0, 0.0, TAU, 22, Color(color.r, color.g, color.b, 0.22), 2.0)
 
-	# тело
-	draw_circle(Vector2(0.0, bob), RADIUS, Color(0.185, 0.18, 0.185))
-	draw_arc(Vector2(0.0, bob), RADIUS - 0.5, 0.0, TAU, 28, color.darkened(0.3), 2.0)
-	draw_arc(Vector2(0.0, bob), RADIUS - 1.0, PI * 1.12, PI * 1.88, 14, Color(0.88, 0.85, 0.74, 0.4), 2.0)
-
-	# цветной акцент — полоса на шинели
-	draw_rect(Rect2(-4.0, 2.0 + bob, 8.0, 7.0), color.darkened(0.1))
-
-	# каска
-	draw_arc(Vector2(0.0, bob - 1.0), RADIUS + 1.0, PI * 1.02, TAU - 0.02, 18, color, 4.0)
-	draw_line(Vector2(-RADIUS - 1.0, bob - 1.0), Vector2(RADIUS + 1.0, bob - 1.0), color.darkened(0.25), 2.0)
-
-	# ствол: у того, кто поднимает своего, он опущен в землю
+	# силуэт сверху: корпус и каска повёрнуты по направлению взгляда
 	var raising: bool = squad != null and squad.raising_now(index)
-	var gun_dir: Vector2 = aim_dir.rotated(PI * 0.42) if raising else aim_dir
-	var gun: Vector2 = gun_dir * (14.0 if raising else 26.0)
-	draw_line(aim_dir * 9.0 + Vector2(0.0, bob), gun + Vector2(0.0, bob), Color(0.22, 0.22, 0.24), 3.0)
+	var ang: float = aim_dir.angle() if aim_dir.length() > 0.05 else PI * 0.5
+	draw_set_transform(Vector2(0.0, bob), ang)
+	_draw_silhouette()
+	draw_set_transform(Vector2.ZERO)
+	# винтовка рисуется отдельно: при подъёме опущена в землю
+	var gun_ang: float = ang + (PI * 0.42 if raising else 0.0)
+	draw_set_transform(Vector2(0.0, bob), gun_ang)
+	draw_line(Vector2(7.0, 0.0), Vector2(27.0, 0.0), Color(0.12, 0.12, 0.14), 3.2)
+	draw_rect(Rect2(24.0, -2.2, 8.0, 4.4), Color(0.17, 0.17, 0.19))
+	draw_line(Vector2(2.0, 0.0), Vector2(10.0, 0.0), Color(0.45, 0.32, 0.19), 4.2)
+	draw_set_transform(Vector2.ZERO)
 	if muzzle > 0.0 and not raising:
-		draw_circle(gun + Vector2(0.0, bob), 7.0, Color(1.0, 0.88, 0.55, 0.85))
-		draw_circle(gun + Vector2(0.0, bob), 3.0, Color(1.0, 0.98, 0.8))
-
-	# очки по цвету
-	var side := aim_dir.orthogonal()
-	draw_circle(aim_dir * 6.0 + side * 3.0 + Vector2(0.0, bob), 1.8, color.lightened(0.55))
-	draw_circle(aim_dir * 6.0 - side * 3.0 + Vector2(0.0, bob), 1.8, color.lightened(0.55))
+		var muzzle_pos: Vector2 = Vector2(0.0, bob) + Vector2.from_angle(gun_ang) * 33.0
+		draw_circle(muzzle_pos, 7.0, Color(1.0, 0.88, 0.55, 0.85))
+		draw_circle(muzzle_pos, 3.0, Color(1.0, 0.98, 0.8))
 
 	if hurt_flash > 0.0:
 		draw_circle(Vector2(0.0, bob), RADIUS + 2.0, Color(1.0, 0.25, 0.2, 0.35 * hurt_flash))
@@ -257,17 +263,94 @@ func _draw() -> void:
 				Color(0.92, 0.32, 0.22, 0.22 * pulse), 1.5)
 
 
+## Силуэт бойца сверху. Локальные координаты: +X — направление взгляда.
+## Роль читается без цвета: фуражка, ранец с миной, белая сумка, бинокль.
+func _draw_silhouette() -> void:
+	var uni := Color(0.345, 0.33, 0.27)
+	var uni_d := Color(0.20, 0.195, 0.165)
+	var uni_l := Color(0.53, 0.50, 0.405)
+	var helm := Color(0.29, 0.28, 0.24)
+	var helm_l := Color(0.62, 0.59, 0.48)
+	var pack := Color(0.25, 0.245, 0.20)
+	# ноги
+	draw_circle(Vector2(-14.0, -6.5), 3.4, uni_d)
+	draw_circle(Vector2(-14.0, 6.5), 3.4, uni_d)
+	# корпус-капсула и свет сверху-слева
+	draw_set_transform(Vector2(0.0, 0.0), 0.0, Vector2(1.0, 1.0))
+	draw_rect(Rect2(-20.0, -14.0, 30.0, 28.0), Color(0.05, 0.048, 0.045))
+	draw_circle(Vector2(-20.0, 0.0), 14.0, Color(0.05, 0.048, 0.045))
+	draw_circle(Vector2(10.0, 0.0), 14.0, Color(0.05, 0.048, 0.045))
+	draw_rect(Rect2(-18.0, -12.0, 26.0, 24.0), uni)
+	draw_circle(Vector2(-18.0, 0.0), 12.0, uni)
+	draw_circle(Vector2(8.0, 0.0), 12.0, uni)
+	draw_arc(Vector2.ZERO, 14.6, PI * 1.02, PI * 1.56, 14, uni_l, 2.4)
+	# скатка за спиной
+	draw_rect(Rect2(-25.0, -8.0, 8.0, 16.0), pack)
+	draw_rect(Rect2(-25.0, -8.0, 2.0, 16.0), uni_l)
+	# плечи и руки
+	draw_circle(Vector2(-2.0, -13.5), 6.2, uni)
+	draw_circle(Vector2(-2.0, 13.5), 6.2, uni)
+	draw_circle(Vector2(12.0, -8.0), 4.0, uni_l)
+	draw_circle(Vector2(12.0, 8.0), 4.0, uni_l)
+	# ремень цвета роли
+	draw_line(Vector2(-6.0, -11.0), Vector2(8.0, 10.0), color, 2.4)
+	# каска
+	draw_circle(Vector2(9.0, 0.0), 10.0, helm)
+	draw_arc(Vector2(9.0, 0.0), 9.2, PI * 1.02, PI * 1.88, 14, helm_l, 2.4)
+	draw_line(Vector2(-1.0, -8.6), Vector2(-1.0, 8.6), uni_d, 1.6)
+	match role_id:
+		0:
+			# фуражка с козырьком и погоны
+			draw_colored_polygon(PackedVector2Array([Vector2(9.0, -10.0), Vector2(21.0, -6.0),
+				Vector2(21.0, 6.0), Vector2(9.0, 10.0)]), helm)
+			draw_line(Vector2(19.0, -6.5), Vector2(19.0, 6.5), Color(0.10, 0.10, 0.09), 2.2)
+			draw_line(Vector2(21.0, -5.0), Vector2(26.0, -2.0), Color(0.10, 0.10, 0.09), 2.6)
+			draw_rect(Rect2(9.0, -11.0, 12.0, 3.0), color)
+			draw_rect(Rect2(-12.0, -17.0, 9.0, 3.0), color)
+			draw_rect(Rect2(-12.0, 14.0, 9.0, 3.0), color)
+		1:
+			# ранец с миной и кусачками
+			draw_rect(Rect2(-26.0, -9.0, 9.0, 18.0), Color(0.20, 0.20, 0.17))
+			draw_rect(Rect2(-24.0, -4.0, 6.0, 8.0), Color(0.08, 0.08, 0.08))
+			draw_circle(Vector2(-22.0, -14.0), 3.4, Color(0.10, 0.10, 0.10))
+			draw_arc(Vector2(-22.0, -14.0), 4.8, PI * 0.15, PI * 0.85, 10, Color(0.40, 0.38, 0.28), 1.6)
+		2:
+			# белая сумка с крестом и повязка на руке
+			draw_rect(Rect2(-14.0, 12.0, 17.0, 15.0), Color(0.84, 0.81, 0.72))
+			draw_rect(Rect2(-14.0, 12.0, 17.0, 15.0), Color(0.47, 0.44, 0.36), false, 1.2)
+			draw_line(Vector2(-9.0, 19.0), Vector2(-2.0, 19.0), Color(0.59, 0.14, 0.12), 2.4)
+			draw_line(Vector2(-5.5, 15.5), Vector2(-5.5, 22.5), Color(0.59, 0.14, 0.12), 2.4)
+			draw_rect(Rect2(-4.0, -14.5, 15.0, 3.2), Color(0.84, 0.81, 0.72))
+		3:
+			# бинокль на груди и пилотка
+			draw_circle(Vector2(19.0, -4.0), 3.5, Color(0.09, 0.09, 0.10))
+			draw_circle(Vector2(19.0, 4.0), 3.5, Color(0.09, 0.09, 0.10))
+			draw_arc(Vector2(19.0, -4.0), 3.5, 0.0, TAU, 12, Color(0.55, 0.47, 0.29), 1.0)
+			draw_arc(Vector2(19.0, 4.0), 3.5, 0.0, TAU, 12, Color(0.55, 0.47, 0.29), 1.0)
+			draw_line(Vector2(19.0, -1.0), Vector2(19.0, 1.0), Color(0.10, 0.10, 0.10), 3.0)
+			draw_rect(Rect2(1.0, -12.0, 12.0, 3.2), uni_l)
+
+
 ## Лежачий боец: тело плашмя, лужа и красный крест над ним.
 func _draw_down() -> void:
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
 	draw_set_transform(Vector2(0.0, 6.0), 0.0, Vector2(1.0, 0.4))
 	draw_circle(Vector2.ZERO, 18.0, Color(0.0, 0.0, 0.0, 0.45))
 	draw_set_transform(Vector2.ZERO)
-	draw_circle(Vector2(3.0, 5.0), 14.0, Color(0.30, 0.06, 0.05, 0.40))
-	draw_set_transform(Vector2.ZERO, PI * 0.5, Vector2(1.0, 0.54))
-	draw_circle(Vector2.ZERO, RADIUS, Color(0.17, 0.165, 0.17))
-	draw_arc(Vector2.ZERO, RADIUS - 0.5, 0.0, TAU, 26, color.darkened(0.38), 2.0)
+	draw_circle(Vector2(3.0, 5.0), 15.0, Color(0.26, 0.05, 0.045, 0.38))
+	# тело плашмя: вытянутый силуэт и откатившаяся каска
+	var uni := Color(0.285, 0.27, 0.225)
+	var uni_d := Color(0.16, 0.155, 0.13)
+	draw_set_transform(Vector2(2.0, 2.0), PI * 0.5, Vector2(1.0, 0.62))
+	draw_rect(Rect2(-20.0, -10.0, 34.0, 20.0), uni)
+	draw_circle(Vector2(-20.0, 0.0), 10.0, uni)
+	draw_circle(Vector2(14.0, 0.0), 10.0, uni)
+	draw_circle(Vector2(-2.0, -11.0), 5.0, uni)
+	draw_circle(Vector2(-2.0, 11.0), 5.0, uni)
+	draw_line(Vector2(-8.0, -9.0), Vector2(8.0, 9.0), color, 2.2)
 	draw_set_transform(Vector2.ZERO)
+	draw_circle(Vector2(-20.0, 13.0), 6.4, Color(0.235, 0.23, 0.20))
+	draw_arc(Vector2(-20.0, 13.0), 5.8, PI * 1.02, PI * 1.72, 10, Color(0.45, 0.43, 0.35), 2.0)
 	var c := Vector2(0.0, -28.0 - pulse * 4.0)
 	draw_line(c + Vector2(-6.0, 0.0), c + Vector2(6.0, 0.0), Color(0.95, 0.33, 0.26, 0.95), 3.0)
 	draw_line(c + Vector2(0.0, -6.0), c + Vector2(0.0, 6.0), Color(0.95, 0.33, 0.26, 0.95), 3.0)

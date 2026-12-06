@@ -26,7 +26,11 @@ func _physics_process(delta: float) -> void:
 	if not ghost and squad != null and not taken:
 		var reach := 34.0 if kind == "upgrade" else 27.0
 		for p in squad.players:
-			if is_instance_valid(p) and p.global_position.distance_to(global_position) < reach:
+			if not is_instance_valid(p) or p.downed:
+				continue
+			if squad.has_method("_fighter_active") and not squad._fighter_active(p):
+				continue
+			if p.global_position.distance_to(global_position) < reach:
 				squad.take_loot(self)
 				return
 	queue_redraw()

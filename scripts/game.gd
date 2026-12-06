@@ -410,6 +410,8 @@ var audio_test_mode := false
 var version := "0.0.0"
 var update = null
 var update_auto_checked := false
+## Абсолютный дедлайн переподключения: повторные попытки не дают новых 30 с.
+var reconnect_until := 0.0
 
 
 func _ready() -> void:
@@ -971,6 +973,17 @@ func _tick_grace(delta: float) -> void:
 					grace_slot.erase(u)
 					uid_slot.erase(u)
 			slot_nick.erase(slot)
+			slot_ready.erase(slot)
+			# одна точка выбытия: тело уходит из мира, players и снапшота,
+			# клиенты получают gone, ИИ больше не считает его живым
+			var ghost = player_at(int(slot))
+			if ghost != null:
+				if state == M_LOBBY:
+					players.erase(ghost)
+					ghost.queue_free()
+					nav_fields.clear()
+				else:
+					_gone_player(ghost)
 			_lobby_refresh_vis()
 			print("NET: слот ", slot, " освобождён после ожидания")
 			_broadcast_nicks()
@@ -1080,7 +1093,7 @@ func _take_slot(id: int, uid: String, slot: int, nick: String) -> void:
 	uid_slot[uid] = slot
 	slot_nick[slot] = nick
 	slot_ready[slot] = false
-	cli_event.rpc_id(id, "assign", {"slot": slot})
+	cli_event.rpc_id(id, "assign", {"slot": slot, "started": net_started})
 	cli_event.rpc_id(id, "nicks", {"n": slot_nick, "r": slot_ready})
 	cli_event.rpc_id(id, "lobby_set", lobby_set)
 	_lobby_refresh_vis()
@@ -1154,12 +1167,17 @@ func _on_connected_to_server() -> void:
 	if net_mode != "client":
 		return
 	connecting = false
-	reconnecting = false
-	reconnect_t = 0.0
-	hud.set_net_alert("", "", 0)
-	hud.set_status("connect", "ПОДКЛЮЧЕНО · ЖДЁМ, КОГДА ХОСТ НАЧНЁТ")
+	if reconnecting:
+		# это попытка вернуться: не сбрасываем дедлайн, ждём assign от хоста
+		hud.set_status("connect", "ПЕРЕПОДКЛЮЧАЕМСЯ · ЖДЁМ ОТВЕТ ХОСТА")
+	else:
+		hud.set_net_alert("", "", 0)
+		hud.set_status("connect", "ПОДКЛЮЧЕНО · ЖДЁМ, КОГДА ХОСТ НАЧНЁТ")
 	srv_hello.rpc_id(1, my_uid, my_nick)
 	print("NET: подключение состоялось, представился как ", my_uid)
+
+func _reconnect_deadline() -> float:
+	return maxf(0.0, reconnect_until - Time.get_ticks_msec() * 0.001)
 
 
 func _on_connection_failed() -> void:
@@ -1209,12 +1227,14 @@ func _on_server_disconnected() -> void:
 		_to_menu()
 		hud.set_status("hub", "ХОСТ ЗАКРЫЛ ИГРУ")
 		return
-	if net_started and host_ip != "" and not reconnecting:
+	if net_started and host_ip != "":
 		# бой шёл: не сдаёмся сразу — хост держит наше место ещё 30 секунд.
-		# Повторный обрыв не должен выдавать новые 30 секунд, иначе
-		# неудачный реконнект превращается в бесконечный цикл
+		# Дедлайн ставим один раз: повторные обрывы внутри окна не продлевают его.
+		var now := Time.get_ticks_msec() * 0.001
+		if not reconnecting or reconnect_until <= now:
+			reconnect_until = now + GRACE_TIME
 		reconnecting = true
-		reconnect_t = GRACE_TIME
+		reconnect_t = _reconnect_deadline()
 		reconnect_try = 0.0
 		connecting = false
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -1232,10 +1252,11 @@ func _on_server_disconnected() -> void:
 func _tick_reconnect(delta: float) -> void:
 	if not reconnecting:
 		return
-	reconnect_t -= delta
+	reconnect_t = _reconnect_deadline()
 	reconnect_try -= delta
 	if reconnect_t <= 0.0:
 		reconnecting = false
+		reconnect_until = 0.0
 		net_mode = "off"
 		net_started = false
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -1342,7 +1363,7 @@ func _slots_text() -> String:
 			who = "ЖДЁМ %d С" % int(ceil(float(slot_grace[i])))
 		elif taken.has(i):
 			var nick_a: String = String(slot_nick.get(i, ""))
-			who = nick_a if nick_a != "" else "ПОДКЛЮЧЁН"
+			who = _raw(nick_a) if nick_a != "" else "ПОДКЛЮЧЁН"
 			if bool(slot_ready.get(i, false)):
 				who += " · " + L10N.T("ГОТОВ")
 		lines.append("%d · %s · %s · %s — %s" % [i + 1, Lore.COLOR_NAMES[i],
@@ -1402,6 +1423,11 @@ func _lobby_me_line() -> String:
 	return L10N.T("ВЫ") + ": %d · %s · %s" % [my_slot + 1, Lore.COLOR_NAMES[my_slot], Lore.ROLES[my_slot]]
 
 
+## Ник игрока не переводится: L10N.T сохраняет сегменты в маркерах.
+func _raw(s: String) -> String:
+	return "\uE000" + s + "\uE001"
+
+
 func _lobby_roster() -> Array:
 	var out: Array = []
 	for i in NET_MAX:
@@ -1418,7 +1444,7 @@ func _lobby_roster() -> Array:
 			if bool(slot_ready.get(i, false)) and i != 0:
 				marks += " ✓"           # готов
 			var lead := "▸" if i == my_slot else " "
-			d["text"] = "%s%d %s — %s%s" % [lead, i + 1, Lore.ROLES[i], nick, marks]
+			d["text"] = "%s%d %s — %s%s" % [lead, i + 1, Lore.ROLES[i], _raw(nick), marks]
 			d["taken"] = true
 		else:
 			d["text"] = "  %d · СВОБОДНО" % (i + 1)
@@ -2230,11 +2256,13 @@ func _broadcast_start(n: int) -> void:
 func _compact_slots() -> void:
 	if net_mode != "host":
 		return
-	var old_slots: Array = [0]
+	var old_slots: Array = []
 	var keys: Array = slot_peer.keys()
 	keys.sort()
 	for s in keys:
 		old_slots.append(int(s))
+	if old_slots.is_empty() or int(old_slots[0]) != 0:
+		old_slots.push_front(0)
 	var need := false
 	for i in old_slots.size():
 		if int(old_slots[i]) != i:
@@ -2248,17 +2276,23 @@ func _compact_slots() -> void:
 	var uid_of_peer := {}
 	for pid in peer_uid.keys():
 		uid_of_peer[int(pid)] = String(peer_uid[pid])
+	var old_grace := slot_grace.duplicate()
+	var old_grace_slot := grace_slot.duplicate()
 	slot_peer.clear()
 	peer_uid.clear()
 	uid_slot.clear()
 	slot_nick.clear()
 	slot_ready.clear()
+	slot_grace.clear()
+	grace_slot.clear()
 	slot_peer[0] = 0
 	slot_nick[0] = my_nick if my_nick != "" else "ХОСТ"
 	slot_ready[0] = true
 	uid_slot[my_uid] = 0
-	for i in range(1, old_slots.size()):
+	for i in range(old_slots.size()):
 		var old_slot := int(old_slots[i])
+		if i == 0:
+			continue  # хост уже стоит на нуле
 		var pid := int(old_peer.get(old_slot, 0))
 		var uid := String(uid_of_peer.get(pid, ""))
 		slot_peer[i] = pid
@@ -2268,11 +2302,17 @@ func _compact_slots() -> void:
 			peer_uid[pid] = uid
 		if uid != "":
 			uid_slot[uid] = i
+		# придержанные места едут вместе со слотами
+		if old_grace.has(old_slot):
+			slot_grace[i] = float(old_grace[old_slot])
+		for u in old_grace_slot.keys():
+			if int(old_grace_slot[u]) == old_slot:
+				grace_slot[u] = i
 	for slot in slot_peer.keys():
 		var pid := int(slot_peer[slot])
 		if pid == 0 or multiplayer.multiplayer_peer == null:
 			continue
-		cli_event.rpc_id(pid, "assign", {"slot": int(slot)})
+		cli_event.rpc_id(pid, "assign", {"slot": int(slot), "started": net_started})
 		cli_event.rpc_id(pid, "nicks", {"n": slot_nick, "r": slot_ready})
 	_refresh_lobby()
 	print("NET: слоты выровнены перед стартом: ", slot_peer.keys())
@@ -2508,6 +2548,11 @@ func _apply_event(kind: String, d: Dictionary) -> void:
 	match kind:
 		"assign":
 			my_slot = int(d["slot"])
+			reconnecting = false
+			reconnect_until = 0.0
+			reconnect_t = 0.0
+			net_started = bool(d.get("started", net_started))
+			hud.set_net_alert("", "", 0)
 			hud.set_status("connect", "")
 			if net_started:
 				# вернулись в идущий бой: казарма тут не нужна, иначе гость
@@ -2628,7 +2673,10 @@ func _apply_event(kind: String, d: Dictionary) -> void:
 				enemy_mines.append({"pos": Vector2(d2[r * 2], d2[r * 2 + 1]),
 					"seen": false, "show": false})
 		"busy":
-			hud.set_status("connect", "ИГРА УЖЕ ИДЁТ · ПОПРОСИТЕ ХОСТА НАЧАТЬ ЗАНОВО")
+			if reconnecting:
+				hud.set_status("connect", "ХОСТ ЗАНЯТ · ЖДЁМ %d С" % int(ceil(_reconnect_deadline())))
+			else:
+				hud.set_status("connect", "ИГРА УЖЕ ИДЁТ · ПОПРОСИТЕ ХОСТА НАЧАТЬ ЗАНОВО")
 
 
 func _apply_fx(kind: String, pos: Vector2, dir: Vector2) -> void:
@@ -3224,6 +3272,11 @@ func explode_mine(m: Dictionary) -> void:
 		_broadcast("boom", {"x": pos.x, "y": pos.y})
 
 
+## Сколько мин ещё можно поставить (для кольца готовности в HUD).
+func mines_left() -> int:
+	return maxi(0, MINE_MAX - mines.size())
+
+
 func mine_hold_ratio() -> float:
 	return clampf(mine_hold / MINE_HOLD, 0.0, 1.0)
 
@@ -3288,7 +3341,7 @@ func _pick_down_victim():
 	var best = null
 	var best_d := -1.0
 	for p in players:
-		if not is_instance_valid(p) or p.downed:
+		if not is_instance_valid(p) or p.downed or not _fighter_active(p):
 			continue
 		var near := 1.0e9
 		for q in players:
@@ -3394,6 +3447,8 @@ func do_raise() -> void:
 	fallen.downed = false
 	fallen.invuln = DOWN_INVULN
 	fallen.pulse_t = PULSE_TIME
+	fallen.knock = Vector2.ZERO
+	fallen.velocity = Vector2.ZERO
 	down_index = -1
 	down_t = 0.0
 	raise_hold = 0.0
@@ -3693,17 +3748,19 @@ func squad_center() -> Vector2:
 	var c := Vector2.ZERO
 	var n := 0
 	for p in players:
-		if is_instance_valid(p):
+		if is_instance_valid(p) and not p.downed and _fighter_active(p):
 			c += p.global_position
 			n += 1
-	return c / maxf(1.0, float(n))
+	if n == 0:
+		return Vector2(640.0, 400.0)
+	return c / float(n)
 
 
 ## Игроки должны стоять в проходе залпа. Кто не успел — рвём верёвку.
 func boss_volley_result(pos: Vector2, safe_angle: float, safe_half: float) -> void:
 	var outside := 0
 	for p in players:
-		if not is_instance_valid(p):
+		if not is_instance_valid(p) or p.downed or not _fighter_active(p):
 			continue
 		var a: float = (p.global_position - pos).angle()
 		if absf(EnemyScript.ang_diff(a, safe_angle)) > safe_half:
@@ -3720,7 +3777,9 @@ func boss_stomp(pos: Vector2, radius: float) -> void:
 	_say_bark([[0, "Топот! Отходим!"]])
 	var hit := false
 	for p in players:
-		if is_instance_valid(p) and p.global_position.distance_to(pos) < radius:
+		if not is_instance_valid(p) or p.downed or not _fighter_active(p):
+			continue
+		if p.global_position.distance_to(pos) < radius:
 			p.hurt_flash = 1.0
 			if p.invuln <= 0.0:
 				hit = true
@@ -4585,6 +4644,8 @@ func _go_wounded(victim := -1) -> void:
 ## Носилки: двое ближайших поднимают его и идут медленнее. Никто не держит —
 ## отсчёт идёт, и он не встанет.
 func _tick_wounded(delta: float) -> void:
+	if net_mode == "client":
+		return
 	if state != M_PROLOGUE and state != M_BATTLE and state != M_SURVIVAL:
 		return
 	if wounded_index < 0:
@@ -4749,6 +4810,8 @@ func _wounded_saved() -> void:
 		body.downed = false
 		body.invuln = DOWN_INVULN
 		body.pulse_t = PULSE_TIME
+		body.knock = Vector2.ZERO
+		body.velocity = Vector2.ZERO
 	hp = mini(max_hp, maxi(hp, 2))
 	hud.set_hp(hp, max_hp)
 	play_sfx("heart")
@@ -4932,12 +4995,15 @@ func _explode_enemy_mine(m: Dictionary, victim) -> void:
 func mortar_salvo(_from: Vector2) -> void:
 	if players.is_empty():
 		return
+	var living: Array = []
+	for p in players:
+		if is_instance_valid(p) and not p.downed and _fighter_active(p):
+			living.append(p)
+	var base: Vector2 = squad_center()
 	for i in MORTAR_SALVO:
-		var tgt = players[randi() % players.size()]
-		if not is_instance_valid(tgt):
-			continue
-		var at: Vector2 = tgt.global_position + Vector2(randf_range(-70.0, 70.0),
-			randf_range(-70.0, 70.0))
+		var tgt = living[randi() % living.size()] if not living.is_empty() else null
+		var at: Vector2 = base if tgt == null else tgt.global_position
+		at += Vector2(randf_range(-70.0, 70.0), randf_range(-70.0, 70.0))
 		at.x = clampf(at.x, 60.0, 1220.0)
 		at.y = clampf(at.y, 60.0, 660.0)
 		add_strike(at, 1.25 + float(i) * 0.42, 64.0)
@@ -5049,6 +5115,9 @@ func _six_done() -> void:
 ## Приказ «держать до последнего». Дальше не бой, а выбор:
 ## уйти тихо, остаться стоять или резать верёвку.
 func _start_chapter_seven() -> void:
+	if not _resolve_downed_for_transition():
+		return
+	_clear_combat_leftovers()
 	chapter = 7
 	wave_index = 0
 	battle_elapsed = 0.0
@@ -5498,17 +5567,12 @@ func nearest_player(pos: Vector2):
 	var best = null
 	var bd := 1.0e20
 	for p in players:
-		if not is_instance_valid(p) or p.downed:
+		if not is_instance_valid(p) or p.downed or not _fighter_active(p):
 			continue
 		var d: float = p.global_position.distance_squared_to(pos)
 		if d < bd:
 			bd = d
 			best = p
-	# все лежат — врагам всё равно нужна цель, иначе они встают
-	if best == null:
-		for p in players:
-			if is_instance_valid(p):
-				return p
 	return best
 
 
@@ -5629,7 +5693,9 @@ func _ring_damage(ring: Dictionary) -> void:
 	var r: float = float(ring["r"])
 	var band := 13.0
 	for p in players:
-		if not is_instance_valid(p) or p.invuln > 0.0:
+		if not is_instance_valid(p) or p.downed or not _fighter_active(p):
+			continue
+		if p.invuln > 0.0:
 			continue
 		var d: float = p.global_position.distance_to(c)
 		if absf(d - r) > band:
@@ -5712,7 +5778,9 @@ func _beam_damage(beam: Dictionary) -> void:
 	var dir: Vector2 = Vector2.from_angle(float(beam["a"]))
 	var half: float = float(beam["w"]) * 0.5
 	for p in players:
-		if not is_instance_valid(p) or p.invuln > 0.0:
+		if not is_instance_valid(p) or p.downed or not _fighter_active(p):
+			continue
+		if p.invuln > 0.0:
 			continue
 		var to: Vector2 = p.global_position - from
 		var along: float = to.dot(dir)
@@ -5743,7 +5811,7 @@ func _tick_pull(delta: float) -> void:
 	pull["left"] = float(pull["left"]) - delta
 	var c: Vector2 = pull["c"]
 	for p in players:
-		if not is_instance_valid(p):
+		if not is_instance_valid(p) or p.downed or not _fighter_active(p):
 			continue
 		var to: Vector2 = c - p.global_position
 		if to.length() > 1.0:
@@ -5789,7 +5857,7 @@ func _explode_strike(s: Dictionary) -> void:
 	if net_mode == "client":
 		return  # урон считает хост
 	for p in players:
-		if not is_instance_valid(p):
+		if not is_instance_valid(p) or p.downed or not _fighter_active(p):
 			continue
 		if p.global_position.distance_to(pos) > rr or p.invuln > 0.0:
 			continue
@@ -5811,7 +5879,7 @@ func on_bullet_friend(body, pos: Vector2, dir: Vector2) -> void:
 	if not bool(lobby_set.get("ff", true)):
 		_fx_impact(pos, dir)
 		return
-	if body.ff_guard > 0.0:
+	if body.ff_guard > 0.0 or body.downed:
 		_fx_impact(pos, dir)
 		return
 	body.ff_guard = 1.4
@@ -5828,7 +5896,7 @@ func on_bullet_friend(body, pos: Vector2, dir: Vector2) -> void:
 func on_player_hit(_enemy, player) -> void:
 	if not is_instance_valid(player):
 		return
-	if player.invuln > 0.0:
+	if player.downed or player.invuln > 0.0:
 		return
 	player.invuln = 1.0
 	player.hurt_flash = 1.0
@@ -5845,6 +5913,10 @@ func on_player_hit(_enemy, player) -> void:
 
 func on_enemy_bullet(player, pos: Vector2) -> void:
 	if not is_instance_valid(player) or player.invuln > 0.0:
+		return
+	# лежачий — не цель: пуля даёт искру и летит дальше, без урона и вспышки
+	if player.downed:
+		_fx_impact(pos, Vector2.ZERO)
 		return
 	player.invuln = 0.6
 	player.hurt_flash = 1.0
@@ -6047,6 +6119,12 @@ func damage(amount: int, _source: String = "", victim := -1) -> void:
 	# урон не считается — иначе поднять не успевали бы никогда
 	if down_index >= 0:
 		return
+	# лежачего нельзя добить: удар по телу не снимает hp и не запускает
+	# «второго не встанет» в главе 4 (там down_index не выставляется)
+	if victim >= 0:
+		var hit_body = player_at(int(victim))
+		if hit_body != null and hit_body.downed:
+			return
 	if stub_ready and amount > 0:
 		# «упрямство» съедает первый удар волны
 		stub_ready = false
@@ -7707,6 +7785,47 @@ func _selftest() -> void:
 	bait.queue_free()
 	enemies.erase(bait)
 	hostage.downed = false
+	# лежачего не бьют: ни молот, ни пуля; и он выпадает из коллизий
+	hostage.downed = true
+	living.global_position = Vector2(120.0, 160.0)
+	var slam_brute = EnemyScript.new()
+	slam_brute.squad = self
+	slam_brute.kind = "brute"
+	enemy_node.add_child(slam_brute)
+	slam_brute.global_position = hostage.global_position + Vector2(20.0, 0.0)
+	slam_brute.spawn_t = 0.0
+	enemies.append(slam_brute)
+	await _frames(2)
+	hostage.hurt_flash = 0.0
+	hostage.invuln = 0.0
+	slam_brute._do_slam()
+	on_enemy_bullet(hostage, hostage.global_position)
+	await _frames(1)
+	var downed_safe: bool = hostage.hurt_flash <= 0.01 and hostage.invuln <= 0.01
+	var layer_down: bool = hostage.collision_layer == 0
+	slam_brute.queue_free()
+	enemies.erase(slam_brute)
+	# урон по телу лежачего не снимает hp (глава 4: down_index не выставляется)
+	hostage.downed = true
+	var hp_before_body: int = hp
+	damage(1, "test", hostage.index)
+	var body_safe: bool = hp == hp_before_body
+	# кольцо и миномётный залп не бьют лежачего
+	hostage.hurt_flash = 0.0
+	_ring_damage({"c": hostage.global_position, "r": 0.0})
+	var ring_safe: bool = hostage.hurt_flash <= 0.01
+	mortar_salvo(Vector2.ZERO)
+	var mortar_safe := true
+	for st in strikes:
+		if (st["pos"] as Vector2).distance_to(hostage.global_position) < 50.0:
+			mortar_safe = false
+	strikes.clear()
+	hostage.downed = false
+	var layer_up: bool = hostage.collision_layer == 2
+	print("TEST: лежачего не бьют молотом/пулей=", downed_safe,
+		" слой лежа/встал=", layer_down, "/", layer_up,
+		" урон_тела/кольцо/миномёт=", body_safe, "/", ring_safe, "/", mortar_safe,
+		" expect true/true/true/true/true/true")
 	
 		# пауза: мир выключен — и таймеры боя тоже стоят
 	start_run(-1, "story")
@@ -7887,6 +8006,9 @@ func _selftest() -> void:
 			and versionline.contains("VERSION") and not versionline.contains("ВЕРСИЯ")
 	L10N.set_lang("ru")
 	print("TEST: локаль не портит ники=", nickline, " | шаблон версии=", versionline,
+		" expect true")
+	var nick_kept: String = L10N.T("БОЕЦ: " + _raw("СНЕЖОК"))
+	print("TEST: ник в маркерах не переводится=", nick_kept.contains("СНЕЖОК"),
 		" expect true")
 
 	# платформа: Linux-ветки проверяются подменой — Linux-бинарник на Windows

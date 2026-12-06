@@ -187,14 +187,47 @@ static func _fill(template: String, groups: Array) -> String:
 ##     он записан как \n, поэтому нормализуем настоящие переносы обратно);
 ##  2. собранные в коде списки (состав лобби, статистика) переводятся построчно;
 ##  3. если построчно не вышло — обычный путь по нормализованной строке.
-static func T(s: String) -> String:
-	if lang == "ru" or table.is_empty() or s == "":
-		return s
-	if _cache.has(s):
-		return String(_cache[s])
-	var out := _translate(s)
-	_cache[s] = out
+## Маркеры «не переводить»: ник игрока может случайно совпасть с фразой
+## словаря, поэтому HUD заворачивает ники в \uE000…\uE001.
+const RAW_OPEN := "\uE000"
+const RAW_CLOSE := "\uE001"
+
+
+static func _protect_raw(s: String, store: Array) -> String:
+	var out := s
+	while true:
+		var a := out.find(RAW_OPEN)
+		if a < 0:
+			break
+		var b := out.find(RAW_CLOSE, a)
+		if b < 0:
+			break
+		store.append(out.substr(a + 1, b - a - 1))
+		out = out.substr(0, a) + "\u0001" + str(store.size() - 1) + "\u0002" + out.substr(b + 1)
 	return out
+
+
+static func _restore_raw(s: String, store: Array) -> String:
+	var out := s
+	for i in store.size():
+		out = out.replace("\u0001" + str(i) + "\u0002", String(store[i]))
+	return out
+
+
+static func T(s: String) -> String:
+	if s == "":
+		return s
+	var store: Array = []
+	var work := _protect_raw(s, store)
+	if lang == "ru" or table.is_empty():
+		return _restore_raw(work, store)
+	var out: String
+	if _cache.has(work):
+		out = String(_cache[work])
+	else:
+		out = _translate(work)
+		_cache[work] = out
+	return _restore_raw(out, store)
 
 
 static func _translate(s: String) -> String:

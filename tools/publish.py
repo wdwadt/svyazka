@@ -33,6 +33,7 @@ import datetime
 import hashlib
 import re
 import sys
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -67,6 +68,53 @@ import maton_google as gg  # noqa: E402
 def zip_name(channel: str, key: str) -> str:
     """У каналов разные имена архивов: бета не должна перетирать стабильный."""
     return PLATFORMS[key]["base"] + ("_beta.zip" if channel == "beta" else ".zip")
+
+
+def release_version() -> str:
+    """Версия, под которую реально собран release/ (пишет tools/build_release.py)."""
+    path = GAME / "release" / "version.txt"
+    if not path.exists():
+        return ""
+    return path.read_text(encoding="utf-8").strip()
+
+
+def exe_version(path: Path) -> str:
+    """FileVersion Windows-сборки; пусто, если прочитать нельзя."""
+    if not path.exists() or not sys.platform.startswith("win"):
+        return ""
+    ps = ("(Get-Item -LiteralPath '%s').VersionInfo.FileVersion" % str(path))
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                             capture_output=True, text=True, timeout=20)
+        return (out.stdout or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def check_release_matches(version: str, force: bool) -> bool:
+    """Не даём опубликовать манифест на старых бинарниках (BLOCKER 1.4.0)."""
+    built = release_version()
+    if built == "":
+        print("ОТКАЗ: нет release/version.txt — пересобери release/ "
+              "(python tools/build_release.py)")
+        if not force:
+            return False
+    elif built != version:
+        print("ОТКАЗ: release/ собран под %s, а публикуем %s — пересобери release/"
+              % (built, version))
+        if not force:
+            return False
+    for key, cfg in PLATFORMS.items():
+        exe = Path(cfg["dir"]) / cfg["bin"]
+        if not exe.exists():
+            continue
+        real = exe_version(exe)
+        if real and not real.startswith(version):
+            print("ОТКАЗ: %s имеет FileVersion %s, а публикуем %s"
+                  % (exe.name, real, version))
+            if not force:
+                return False
+    return True
 
 
 def project_version() -> str:
@@ -211,6 +259,8 @@ def main() -> int:
                     help="какой манифест писать: stable (по умолчанию) или beta")
     ap.add_argument("--platform", choices=["all", "win", "linux"], default="all",
                     help="какие платформы выпускать (по умолчанию обе)")
+    ap.add_argument("--force", action="store_true",
+                    help="публиковать, даже если release/ не совпадает с версией")
     args = ap.parse_args()
     doc_id = MANIFEST_BETA if args.channel == "beta" else MANIFEST_DOC
 
@@ -218,6 +268,13 @@ def main() -> int:
 
     if args.manifest_only:
         version = args.manifest_only.strip()
+        project = project_version()
+        if version != project and not args.force:
+            print("ОТКАЗ: --manifest-only %s, а в project.godot версия %s"
+                  % (version, project))
+            return 1
+        if not check_release_matches(version, args.force):
+            return 1
         notes = args.notes.strip() or "обновление %s" % version
         packs = {}
         for key, cfg in PLATFORMS.items():
@@ -253,6 +310,8 @@ def main() -> int:
 
     version = project_version()
     print("версия сборки:", version)
+    if not check_release_matches(version, args.force):
+        return 1
     notes = args.notes.strip() or "обновление %s" % version
 
     packs = {}

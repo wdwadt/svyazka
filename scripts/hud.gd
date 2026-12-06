@@ -3,6 +3,7 @@ extends Control
 
 const Lore := preload("res://scripts/lore.gd")
 const L10N := preload("res://scripts/i18n.gd")
+const UITheme := preload("res://scripts/ui_theme.gd")
 
 signal action(name: String, arg: String)
 
@@ -69,6 +70,7 @@ var lobby_is_host := false
 var lobby_settings := {}
 var lobby_roster: Array = []
 # бой
+var obj_cap_l: Label
 var obj_l: Label
 var timer_l: Label
 var wave_l: Label
@@ -182,6 +184,7 @@ func _label(screen: String, txt: String, pos: Vector2, sz: Vector2, fsz: int, co
 	l.horizontal_alignment = align
 	l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	l.add_theme_font_size_override("font_size", fsz)
+	l.add_theme_font_override("font", UITheme.font(fsz))
 	l.add_theme_color_override("font_color", col)
 	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	l.add_theme_constant_override("shadow_offset_x", 2)
@@ -214,6 +217,7 @@ func _button(screen: String, txt: String, pos: Vector2, sz: Vector2, act: String
 	b.size = sz
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_font_override("font", UITheme.display(500))
 	b.add_theme_color_override("font_color", Color(0.93, 0.90, 0.82))
 	b.add_theme_color_override("font_hover_color", Color(1.0, 0.91, 0.63))
 	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.84, 0.48))
@@ -263,6 +267,7 @@ func _build_connect() -> void:
 	ip_edit.size = Vector2(420, 48)
 	ip_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ip_edit.add_theme_font_size_override("font_size", 22)
+	ip_edit.add_theme_font_override("font", UITheme.mono(22))
 	ip_edit.add_theme_color_override("font_color", Color(0.96, 0.92, 0.82))
 	ip_edit.add_theme_color_override("font_placeholder_color", Color(0.55, 0.52, 0.45))
 	ip_edit.add_theme_color_override("caret_color", Color(0.96, 0.86, 0.60))
@@ -355,40 +360,56 @@ func _build_lobby() -> void:
 
 
 func _build_game_hud() -> void:
-	obj_l = _label("game", "", Vector2(28, 66), Vector2(720, 30), 18,
-		Color(0.85, 0.82, 0.74), HORIZONTAL_ALIGNMENT_LEFT)
-	timer_l = _label("game", "", Vector2(980, 14), Vector2(272, 46), 34,
-		Color(0.93, 0.90, 0.82), HORIZONTAL_ALIGNMENT_RIGHT)
-	wave_l = _label("game", "", Vector2(980, 66), Vector2(272, 28), 17,
-		Color(0.75, 0.72, 0.64), HORIZONTAL_ALIGNMENT_RIGHT)
-	buff_l = _label("game", "", Vector2(0, 120), Vector2(1280, 26), 16,
-		Color(0.96, 0.82, 0.45))
-	boss_l = _label("game", "", Vector2(0, 66), Vector2(1280, 24), 15,
-		Color(0.96, 0.45, 0.34))
-	net_l = _label("game", "", Vector2(28, 96), Vector2(760, 24), 15,
-		Color(0.62, 0.78, 0.60), HORIZONTAL_ALIGNMENT_LEFT)
-	# предупреждения о связи — как в Garry's Mod: крупно, красным, сверху по центру
-	net_alert_l = _label("game", "", Vector2(250, 128), Vector2(780, 36), 26,
-		Color(0.95, 0.26, 0.20))
+	# приказ: надпись-капитель + одна строка, Oswald
+	obj_cap_l = _label("game", "ПРИКАЗ", Vector2(28, 20), Vector2(420, 16), 10,
+		UITheme.BRASS, HORIZONTAL_ALIGNMENT_LEFT)
+	obj_l = _label("game", "", Vector2(28, 36), Vector2(760, 36), 24,
+		UITheme.BONE, HORIZONTAL_ALIGNMENT_LEFT)
+	obj_l.add_theme_font_override("font", UITheme.display(600))
+	# таймер и волна: моно-цифры
+	timer_l = _label("game", "", Vector2(940, 6), Vector2(312, 48), 38,
+		UITheme.BONE, HORIZONTAL_ALIGNMENT_RIGHT)
+	timer_l.add_theme_font_override("font", UITheme.mono(600))
+	wave_l = _label("game", "", Vector2(940, 56), Vector2(312, 18), 12,
+		UITheme.BRASS, HORIZONTAL_ALIGNMENT_RIGHT)
+	wave_l.add_theme_font_override("font", UITheme.mono(500))
+	buff_l = _label("game", "", Vector2(0, 104), Vector2(1280, 22), 13,
+		UITheme.ALIVE)
+	buff_l.add_theme_font_override("font", UITheme.mono(500))
+	boss_l = _label("game", "", Vector2(0, 62), Vector2(1280, 24), 18,
+		UITheme.DANGER)
+	boss_l.add_theme_font_override("font", UITheme.display(600))
+	net_l = _label("game", "", Vector2(28, 86), Vector2(760, 20), 12,
+		UITheme.MUTED, HORIZONTAL_ALIGNMENT_LEFT)
+	net_l.add_theme_font_override("font", UITheme.mono(400))
+	net_alert_l = _label("game", "", Vector2(250, 108), Vector2(730, 34), 24,
+		UITheme.DANGER)
+	net_alert_l.add_theme_font_override("font", UITheme.display(600))
 	net_alert_l.add_theme_constant_override("shadow_offset_x", 3)
 	net_alert_l.add_theme_constant_override("shadow_offset_y", 3)
 	net_alert_l.visible = false
-	net_wait_l = _label("game", "", Vector2(250, 166), Vector2(780, 24), 16,
-		Color(0.95, 0.82, 0.55))
+	net_wait_l = _label("game", "", Vector2(250, 144), Vector2(730, 20), 12,
+		UITheme.BRASS)
+	net_wait_l.add_theme_font_override("font", UITheme.mono(400))
 	net_wait_l.visible = false
-	name_l = _label("game", "", Vector2(192, 644), Vector2(860, 24), 16,
-		Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_LEFT)
-	line_l = _label("game", "", Vector2(192, 670), Vector2(900, 34), 19,
-		Color(0.93, 0.91, 0.86), HORIZONTAL_ALIGNMENT_LEFT)
-	# кто что умеет: появляется на первых секундах боя и гаснет
+	# субтитр: имя-капитель + реплика
+	name_l = _label("game", "", Vector2(58, 604), Vector2(800, 18), 11,
+		UITheme.BRASS, HORIZONTAL_ALIGNMENT_LEFT)
+	name_l.add_theme_font_override("font", UITheme.mono(500))
+	line_l = _label("game", "", Vector2(58, 622), Vector2(820, 34), 22,
+		UITheme.BONE, HORIZONTAL_ALIGNMENT_LEFT)
+	line_l.add_theme_font_override("font", UITheme.display(400))
+	# легенда ролей больше не нужна: её заменил модуль умений
 	roles_l = _label("game", "", Vector2(840, 120), Vector2(420, 100), 14,
-		Color(0.90, 0.84, 0.62), HORIZONTAL_ALIGNMENT_RIGHT)
+		UITheme.BONE, HORIZONTAL_ALIGNMENT_RIGHT)
 	roles_l.visible = false
-	# подсказка про нож: появляется, когда полоска красная
-	knife_l = _label("game", Lore.KNIFE_HINT, Vector2(160, 570), Vector2(960, 26), 18,
-		Color(0.96, 0.55, 0.38))
-	knife_keys_l = _label("game", Lore.KNIFE_KEYS, Vector2(160, 594), Vector2(960, 22), 15,
-		Color(0.88, 0.72, 0.55))
+	# подсказка про нож
+	knife_l = _label("game", Lore.KNIFE_HINT, Vector2(160, 496), Vector2(960, 26), 18,
+		UITheme.DANGER)
+	knife_l.add_theme_font_override("font", UITheme.display(500))
+	knife_keys_l = _label("game", Lore.KNIFE_KEYS, Vector2(160, 520), Vector2(960, 20), 11,
+		UITheme.BRASS)
+	knife_keys_l.add_theme_font_override("font", UITheme.mono(400))
 	knife_l.visible = false
 	knife_keys_l.visible = false
 	knife_l.add_theme_constant_override("shadow_offset_x", 2)
@@ -562,14 +583,10 @@ func set_knife_progress(k: float) -> void:
 
 ## «Кто что умеет» на первых секундах боя: семь секунд и гаснет само.
 func show_roles(text: String) -> void:
+	# легенда заменена модулем умений; метод оставлен для совместимости вызовов
+	roles_time = 0.0
 	if is_instance_valid(roles_l):
-		roles_l.modulate.a = 1.0
-	if not is_instance_valid(roles_l):
-		return
-	roles_l.text = _t(text)
-	roles_time = 7.0 if text != "" else 0.0
-	roles_l.visible = roles_time > 0.0 and _is_game_screen()
-	queue_redraw()
+		roles_l.visible = false
 
 
 ## Строка качества связи в бою: 0 — норма, 1 — нестабильно, 2 — пропало.
@@ -809,7 +826,7 @@ func set_mode(m: String) -> void:
 		net_wait_l.visible = net_alert_l.visible and net_wait_l.text != ""
 		knife_l.visible = knife_ready
 		knife_keys_l.visible = knife_ready
-		roles_l.visible = roles_time > 0.0
+		roles_l.visible = false
 	if want == "card":
 		retry_btn.visible = can_retry
 	if want == "connect":
@@ -976,7 +993,7 @@ func _process(delta: float) -> void:
 		if letter_chars >= float(total) + 8.0:
 			letter_done = true
 			paper_foot_l.visible = true
-			paper_foot_l.text = Lore.LETTER_FOOTER
+			paper_foot_l.text = _t(Lore.LETTER_FOOTER)
 			letter_btn.visible = true
 
 	if roles_time > 0.0:
@@ -1000,6 +1017,12 @@ func _draw() -> void:
 	if mode == "menu":
 		draw_rect(full, Color(0.02, 0.02, 0.03, 0.62))
 		draw_rect(Rect2(0.0, 196.0, 1280.0, 2.0), Color(0.85, 0.78, 0.62, 0.28))
+	elif mode == "pause":
+		# скрим и панель: боевой HUD в паузе не рисуем вообще
+		draw_rect(full, UITheme.SCRIM)
+		draw_rect(Rect2(360.0, 108.0, 560.0, 500.0), UITheme.PANEL)
+		draw_rect(Rect2(360.0, 108.0, 560.0, 2.0), UITheme.BRASS)
+		draw_rect(Rect2(360.0, 108.0, 560.0, 500.0), UITheme.GRID_LINE, false, 1.0)
 	elif mode == "lobby":
 		_draw_lobby_panels()
 		_draw_nicks()
@@ -1027,7 +1050,9 @@ func _draw() -> void:
 	elif mode == "defeat":
 		draw_rect(full, Color(0.055, 0.012, 0.012, 0.82))
 	else:
+		_draw_hud_bands()
 		_draw_hearts()
+		_draw_skills()
 		_draw_boss()
 		_draw_net_alert()
 		_draw_knife()
@@ -1045,6 +1070,81 @@ func _draw() -> void:
 			draw_rect(w["r"], Color(1.0, 0.0, 0.9, 0.9), false, 2.0)
 
 
+## Верхняя и нижняя полосы HUD: лёгкое затемнение, чтобы подписи читались
+## на любом фоне, но центр боя оставался свободным.
+func _draw_hud_bands() -> void:
+	for i in 12:
+		var a: float = 0.42 * (1.0 - float(i) / 12.0)
+		draw_rect(Rect2(0.0, float(i) * 9.0, 1280.0, 9.0),
+			Color(0.024, 0.036, 0.047, a))
+	draw_rect(Rect2(0.0, 0.0, 1280.0, 2.0), Color(0.024, 0.036, 0.047, 0.6))
+	draw_rect(Rect2(0.0, 592.0, 1280.0, 128.0), Color(0.024, 0.036, 0.047, 0.55))
+	draw_rect(Rect2(40.0, 592.0, 880.0, 2.0), UITheme.HAIRLINE)
+
+
+## Модуль умений: 4 ячейки — роль, клавиша, кольцо готовности. Заменяет
+## семисекундную стену текста и показывает состояние всегда, а не по таймеру.
+func _draw_skills() -> void:
+	if game == null or not is_instance_valid(game):
+		return
+	var list: Array = game.players
+	if list.is_empty():
+		return
+	var x := 996.0
+	var y := 128.0
+	var w := 244.0
+	var rows: int = clampi(list.size(), 1, 4)
+	var h := 38.0 + float(rows) * 52.0
+	draw_rect(Rect2(x, y, w, h), UITheme.PANEL_SOFT)
+	draw_rect(Rect2(x, y, w, h), UITheme.GRID_LINE, false, 1.0)
+	draw_rect(Rect2(x, y, w, 2.0), UITheme.BRASS)
+	draw_string(UITheme.mono(10), Vector2(x + 14.0, y + 18.0), _t("УМЕНИЯ"),
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UITheme.BRASS)
+	for i in rows:
+		var p = list[i]
+		if not is_instance_valid(p):
+			continue
+		var rid := clampi(int(p.role_id), 0, 3)
+		var ry := y + 30.0 + float(i) * 52.0
+		var col: Color = UITheme.role_color(rid)
+		draw_rect(Rect2(x + 12.0, ry + 6.0, 3.0, 36.0), col)
+		draw_string(UITheme.display(500), Vector2(x + 26.0, ry + 22.0),
+			_t(String(Lore.ROLES[rid])), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UITheme.BONE)
+		draw_string(UITheme.mono(10), Vector2(x + 26.0, ry + 38.0),
+			_t(String(Lore.ABILITY_KEYS[rid])), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UITheme.MUTED)
+		var frac := _role_ready_frac(rid)
+		var state := _t(String(Lore.ROLE_SHORT[rid]))
+		var ready := frac >= 0.995
+		var state_col: Color = UITheme.ALIVE if ready else (UITheme.BRASS if frac > 0.02 else UITheme.DIM)
+		draw_string(UITheme.mono(10), Vector2(x + w - 128.0, ry + 20.0), state,
+			HORIZONTAL_ALIGNMENT_RIGHT, 68.0, 10, state_col)
+		var cx := x + w - 26.0
+		var cy := ry + 24.0
+		draw_arc(Vector2(cx, cy), 10.0, 0.0, TAU, 24, UITheme.DIM, 2.0)
+		if frac > 0.02:
+			draw_arc(Vector2(cx, cy), 10.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(frac, 0.0, 1.0),
+				24, state_col, 2.0)
+
+
+func _role_ready_frac(rid: int) -> float:
+	match rid:
+		0:
+			return clampf(float(game.order_ready()), 0.0, 1.0)
+		1:
+			var hold := float(game.mine_hold_ratio())
+			if hold > 0.0:
+				return clampf(hold, 0.0, 1.0)
+			return 1.0 if int(game.mines_left()) > 0 else 0.0
+		2:
+			var raise := float(game.raise_hold_ratio())
+			if raise > 0.0:
+				return clampf(raise, 0.0, 1.0)
+			return 1.0 if game.raise_ready() else 0.0
+		3:
+			return 1.0
+	return 0.0
+
+
 ## Казарма: две полупрозрачные панели поверх комнаты. Комнату рисует
 ## barracks.gd в мире, поэтому фон здесь не заливаем — только панели.
 func _draw_lobby_panels() -> void:
@@ -1058,7 +1158,7 @@ func _draw_lobby_panels() -> void:
 	draw_rect(Rect2(918.0, 278.0, 320.0, 1.0), Color(0.42, 0.37, 0.28, 0.45))
 	draw_rect(Rect2(918.0, 406.0, 320.0, 1.0), Color(0.42, 0.37, 0.28, 0.45))
 	# подпись под панелью состава: кто есть кто
-	draw_string(ThemeDB.fallback_font, Vector2(918.0, 290.0), _t("СОСТАВ"), HORIZONTAL_ALIGNMENT_LEFT,
+	draw_string( UITheme.font(12) , Vector2(918.0, 290.0), _t("СОСТАВ"), HORIZONTAL_ALIGNMENT_LEFT,
 		320.0, 12, Color(0.62, 0.58, 0.48))
 
 
@@ -1073,11 +1173,11 @@ func _draw_down() -> void:
 		who = String(fallen.role)
 	var left: float = maxf(0.0, float(game.down_t))
 	var k: float = game.down_time_ratio()
-	var r := Rect2(250.0, 200.0, 780.0, 112.0)
+	var r := Rect2(250.0, 200.0, 730.0, 112.0)
 	draw_rect(r, Color(0.06, 0.01, 0.01, 0.80))
 	draw_rect(Rect2(r.position, Vector2(r.size.x, 2.0)), Color(0.95, 0.30, 0.22, 0.9))
 	var blink: float = 0.65 + 0.35 * sin(t * 6.0)
-	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 32.0),
+	draw_string( UITheme.font(26) , Vector2(r.position.x, r.position.y + 32.0),
 		_t("%s УПАЛ" % who), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 26,
 		Color(0.98, 0.34, 0.26, blink))
 	var sub := ""
@@ -1088,12 +1188,12 @@ func _draw_down() -> void:
 		sub = "РЯДОМ · ПОДЪЁМ %d%%" % int(round(game.raise_hold_ratio() * 100.0))
 	else:
 		sub = "ПОДОЙДИ И СТОЙ РЯДОМ · %d С" % int(ceil(left))
-	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 62.0),
+	draw_string( UITheme.font(18) , Vector2(r.position.x, r.position.y + 62.0),
 		_t(sub), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 18, Color(0.95, 0.82, 0.55))
 	# кто возится с ним и почему у этого бойца молчит оружие
 	var actor = game.player_at(int(game.raise_actor))
 	if actor != null:
-		draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 86.0),
+		draw_string( UITheme.font(14) , Vector2(r.position.x, r.position.y + 86.0),
 			_t("ПОДНИМАЕТ %s · ОРУЖИЕ В СТОРОНУ" % String(actor.role)),
 			HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, Color(0.78, 0.55, 0.44))
 	var bx := r.position.x + 40.0
@@ -1112,11 +1212,11 @@ func _draw_wounded() -> void:
 	if body != null:
 		who = String(body.role)
 	var carried: bool = game.carry_ids.size() >= 2
-	var r := Rect2(250.0, 200.0, 780.0, 112.0)
+	var r := Rect2(250.0, 200.0, 730.0, 112.0)
 	draw_rect(r, Color(0.06, 0.03, 0.01, 0.82))
 	draw_rect(Rect2(r.position, Vector2(r.size.x, 2.0)), Color(0.96, 0.55, 0.22, 0.9))
 	var blink: float = 0.65 + 0.35 * sin(t * 5.0)
-	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 32.0),
+	draw_string( UITheme.font(26) , Vector2(r.position.x, r.position.y + 32.0),
 		_t("%s РАНЕН" % who), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 26,
 		Color(0.98, 0.62, 0.26, blink))
 	var sub := ""
@@ -1126,7 +1226,7 @@ func _draw_wounded() -> void:
 		sub = "ОДИН НЕ УДЕРЖИТ · НУЖЕН ВТОРОЙ · %d С" % int(ceil(float(game.wounded_t)))
 	else:
 		sub = "НУЖНЫ ДВОЕ · %d С" % int(ceil(float(game.wounded_t)))
-	draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 62.0),
+	draw_string( UITheme.font(18) , Vector2(r.position.x, r.position.y + 62.0),
 		_t(sub), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 18, Color(0.95, 0.84, 0.60))
 	var names: Array = []
 	for i in game.carry_ids:
@@ -1134,7 +1234,7 @@ func _draw_wounded() -> void:
 		if carrier != null:
 			names.append(String(carrier.role))
 	if not names.is_empty():
-		draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 86.0),
+		draw_string( UITheme.font(14) , Vector2(r.position.x, r.position.y + 86.0),
 			_t("ДЕРЖАТ: %s" % " · ".join(names)),
 			HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, Color(0.82, 0.62, 0.42))
 	var k: float = game.wounded_ratio()
@@ -1155,9 +1255,9 @@ func _draw_nicks() -> void:
 		if who == "":
 			continue
 		var col: Color = p.color if p.color != null else Color.WHITE
-		draw_string(ThemeDB.fallback_font, Vector2(p.global_position.x - 70.0,
-			p.global_position.y - 30.0), who, HORIZONTAL_ALIGNMENT_CENTER, 140.0, 13,
-			Color(col.r, col.g, col.b, 0.92))
+		var nx: float = clampf(p.global_position.x, 80.0, 955.0)
+		draw_string(UITheme.font(13), Vector2(nx - 70.0, p.global_position.y - 30.0), who,
+			HORIZONTAL_ALIGNMENT_CENTER, 140.0, 13, Color(col.r, col.g, col.b, 0.92))
 
 
 ## Бинокль новобранца: края экрана уходят в темноту, остаётся окно.## Экран общий на четверых, поэтому затемнение мягкое: играть не мешает.
@@ -1177,7 +1277,7 @@ func _draw_scout() -> void:
 	var y := 136.0
 	for ln in lines:
 		if String(ln) != "":
-			draw_string(ThemeDB.fallback_font, Vector2(0.0, y), _t(String(ln)),
+			draw_string( UITheme.font(18) , Vector2(0.0, y), _t(String(ln)),
 				HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 18, Color(0.74, 0.93, 0.98))
 			y += 24.0
 
@@ -1188,7 +1288,7 @@ func _draw_knife() -> void:
 		return
 	var w := 420.0
 	var x := 640.0 - w * 0.5
-	var y := 624.0
+	var y := 552.0
 	draw_rect(Rect2(x - 1.0, y - 1.0, w + 2.0, 8.0), Color(0.05, 0.02, 0.02, 0.7))
 	draw_rect(Rect2(x, y, w, 6.0), Color(0.20, 0.10, 0.08, 0.9))
 	if knife_progress > 0.0:
@@ -1200,9 +1300,9 @@ func _draw_knife() -> void:
 func _draw_net_alert() -> void:
 	if not net_alert_on:
 		return
-	var y0 := 122.0
-	var h := 72.0 if net_wait_l.text != "" else 40.0
-	var r := Rect2(250.0, y0, 780.0, h)
+	var y0 := 104.0
+	var h := 92.0 if net_wait_l.text != "" else 62.0
+	var r := Rect2(250.0, y0, 730.0, h)
 	draw_rect(r, Color(0.05, 0.01, 0.01, 0.72))
 	var line := Color(0.92, 0.26, 0.20, 0.90 if net_alert_level >= 2 else 0.55)
 	draw_rect(Rect2(r.position, Vector2(r.size.x, 2.0)), line)
@@ -1227,7 +1327,7 @@ func _draw_bar() -> void:
 	for i in 4:
 		var rr: float = 230.0 - float(i) * 44.0
 		draw_circle(Vector2(640.0, 150.0), rr, Color(0.95, 0.74, 0.36, 0.022))
-	draw_string(ThemeDB.fallback_font, Vector2(0.0, 84.0), _t("БАР"),
+	draw_string( UITheme.font(30) , Vector2(0.0, 84.0), _t("БАР"),
 		HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 30, Color(0.86, 0.80, 0.64))
 	var n: int = bar_names.size()
 	for i in n:
@@ -1242,17 +1342,17 @@ func _draw_bar() -> void:
 			draw_line(Vector2(x + 30.0, 268.0), Vector2(x - 30.0, 332.0),
 				Color(0.55, 0.50, 0.44, 0.85), 3.0)
 		var name_y: float = 366.0
-		draw_string(ThemeDB.fallback_font, Vector2(x - 130.0, name_y),
+		draw_string( UITheme.font(16) , Vector2(x - 130.0, name_y),
 			_t(String(bar_names[i])) if i < bar_names.size() else "",
 			HORIZONTAL_ALIGNMENT_CENTER, 260.0, 16,
 			Color(0.80, 0.76, 0.66) if alive else Color(0.42, 0.38, 0.34))
 	var y2 := 556.0
 	for ln in bar_lines:
 		ln = _t(String(ln))
-		draw_string(ThemeDB.fallback_font, Vector2(0.0, y2), String(ln),
+		draw_string( UITheme.font(18) , Vector2(0.0, y2), String(ln),
 			HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 18, Color(0.82, 0.76, 0.62))
 		y2 += 26.0
-	draw_string(ThemeDB.fallback_font, Vector2(0.0, 686.0), _t("ENTER — ДАЛЬШЕ"),
+	draw_string( UITheme.font(16) , Vector2(0.0, 686.0), _t("ENTER — ДАЛЬШЕ"),
 		HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 16, Color(0.55, 0.52, 0.44))
 
 
@@ -1270,13 +1370,33 @@ func _draw_boss() -> void:
 	draw_rect(Rect2(x - 2.0, y - 2.0, w + 4.0, 16.0), Color(0.55, 0.30, 0.22, 0.8), false, 1.0)
 
 
+## Сердца — бирки на верёвке: счёт числом рядом, урон не масштабирует ряд.
 func _draw_hearts() -> void:
-	var pulse: float = 1.0 + hp_pulse * 0.28
-	for i in max_hp:
-		var cx: float = 640.0 - float(max_hp - 1) * 17.0 + float(i) * 34.0
-		var f: float = clampf(hp_shown - float(i), 0.0, 1.0)
-		var col := Color(0.24, 0.21, 0.20, 0.95).lerp(Color(0.88, 0.32, 0.27), f)
-		_heart(Vector2(cx, 34.0), 10.0 * pulse, col)
+	var total: int = maxi(1, max_hp)
+	var filled: float = clampf(hp_shown, 0.0, float(total))
+	var tag_w := 15.0
+	var gap := 6.0
+	var row_w := float(total) * (tag_w + gap) - gap
+	var x0 := 640.0 - row_w * 0.5 - 26.0
+	var y := 28.0
+	for i in total:
+		var x := x0 + float(i) * (tag_w + gap)
+		var f: float = clampf(filled - float(i), 0.0, 1.0)
+		if f <= 0.02:
+			draw_rect(Rect2(x, y, tag_w, 12.0), Color(0.086, 0.098, 0.110, 0.92))
+			draw_rect(Rect2(x, y, tag_w, 12.0), UITheme.DIM, false, 1.0)
+			continue
+		var pulse: float = 1.0 + maxf(0.0, hp_pulse) * 0.12
+		var w := tag_w * pulse
+		var h := 12.0 * pulse
+		var yy := y - (h - 12.0) * 0.5
+		draw_rect(Rect2(x, yy, w, h), UITheme.BLOOD)
+		draw_rect(Rect2(x, yy, w, h), UITheme.DANGER, false, 1.0)
+		# прорезь бирки
+		draw_rect(Rect2(x + 3.0, yy - 2.0, w - 6.0, 2.0), UITheme.DANGER)
+	var count := "%d/%d" % [clampi(int(round(filled)), 0, total), total]
+	draw_string(UITheme.mono(13), Vector2(x0 + row_w + 12.0, y + 11.0), count,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UITheme.BONE)
 
 
 func _heart(c: Vector2, r: float, col: Color) -> void:
@@ -1292,10 +1412,12 @@ func _heart(c: Vector2, r: float, col: Color) -> void:
 
 func _draw_subtitle() -> void:
 	if game != null and game.rope_broken_t > 0.0:
-		draw_string(ThemeDB.fallback_font, Vector2(0.0, 152.0), _t("ВЕРЁВКА ПОРВАНА"),
+		draw_string( UITheme.font(26) , Vector2(0.0, 152.0), _t("ВЕРЁВКА ПОРВАНА"),
 			HORIZONTAL_ALIGNMENT_CENTER, 1280.0, 26, Color(0.96, 0.36, 0.28))
 	if sub_alpha <= 0.02 or sub_text == "":
 		return
 	var a := sub_alpha
-	draw_rect(Rect2(170.0, 636.0, 940.0, 74.0), Color(0.02, 0.02, 0.03, 0.74 * a))
-	draw_rect(Rect2(170.0, 636.0, 940.0, 3.0), Color(sub_color.r, sub_color.g, sub_color.b, 0.9 * a))
+	draw_rect(Rect2(40.0, 596.0, 880.0, 96.0), Color(0.024, 0.036, 0.047, 0.86 * a))
+	draw_rect(Rect2(40.0, 596.0, 880.0, 96.0), UITheme.HAIRLINE * a, false, 1.0)
+	draw_rect(Rect2(40.0, 596.0, 3.0, 96.0), Color(UITheme.LAMP.r, UITheme.LAMP.g,
+		UITheme.LAMP.b, 0.9 * a))
